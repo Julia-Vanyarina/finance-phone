@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.11.17-a";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.11.20-a";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -18,7 +18,7 @@ const EXPENSE_DEFAULT = ["Продукты", "Обеды и кафе", "Обед
   "Красота и уход", "Здоровье и врачи", "Дом и быт", "Поездки и отпуск", "Подарки", "Переводы близким",
   "Развлечения и прогулки", "Хобби и творчество", "Квартира", "Непредвиденное", "Другое"];
 const INCOME_DEFAULT = ["Зарплата", "Аванс", "Премия", "Отпускные", "Кэшбэк", "Подработка", "Подарок",
-  "Возврат / отложенное", "Другое"];
+  "Возврат / отложенное", "В долг", "Другое"];
 
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder();
@@ -656,7 +656,7 @@ function buildOps(sh) {
   const out = [];
   sh.halves.forEach((hf) => {
     const col = hf.half === 1 ? "з/п" : "аванс";
-    hf.incomes.filter((r) => r.date <= todayISO()).forEach((r) => out.push({ date: r.date, title: r.name, sub: `${r.fund ? "из фонда" : r.category} · ${col}`,
+    hf.incomes.filter((r) => r.date <= todayISO()).forEach((r) => out.push({ date: r.date, title: r.name, sub: `${r.fund ? "из фонда" : (r.borrow || r.category === "В долг") ? "в долг" : r.category} · ${col}`,
       amount: r.amount, inc: true, cat: r.category }));
     hf.rows.forEach((r) => {
       const sp = r.spends || [];
@@ -979,10 +979,16 @@ function renderSheet() {
     });
     h += `</div>`;
     const inc = new Map();
-    sh.halves.forEach((hf) => hf.incomes.forEach((r) => { if (!r.fund) inc.set(r.category, (inc.get(r.category) || 0) + r.amount); }));
-    if (inc.size) {
+    let borrowed = 0;   /* «В долг» (кредитка, Сева) — не доход: показываем отдельно */
+    sh.halves.forEach((hf) => hf.incomes.forEach((r) => {
+      if (r.fund) return;
+      if (r.borrow || r.category === "В долг") { borrowed += r.amount; return; }
+      inc.set(r.category, (inc.get(r.category) || 0) + r.amount);
+    }));
+    if (inc.size || borrowed) {
       h += `<div class="sec">Доходы</div><div class="card">`;
       [...inc.entries()].sort((a, b) => b[1] - a[1]).forEach(([n, v]) => { h += `<div class="line"><span>${esc(n)}</span><span class="r green">+${fmt(v)}</span></div>`; });
+      if (borrowed) h += `<div class="line"><span>🤝 в долг <span class="muted">· не доход, вернуть</span></span><span class="r">+${fmt(borrowed)}</span></div>`;
       h += `</div>`;
     }
   } else {
@@ -998,7 +1004,7 @@ function renderSheet() {
         <div class="hint" style="margin:4px 2px 10px">оплачено ${fmt(paid)} из дохода ${fmt(hf.income)}</div>`;
       if (hf.incomes.length) {
         h += `<details class="inc"><summary>доходы · ${hf.incomes.length}</summary>` + hf.incomes.map((r) =>
-          `<div class="line"><span>${esc(r.name)}${r.fund ? ' <span class="muted">· из фонда</span>' : ""}</span><span class="r green">+${fmt(r.amount)}</span></div>`).join("") + `</details>`;
+          `<div class="line"><span>${esc(r.name)}${r.fund ? ' <span class="muted">· из фонда</span>' : (r.borrow || r.category === "В долг") ? ' <span class="muted">· в долг</span>' : ""}</span><span class="r green">+${fmt(r.amount)}</span></div>`).join("") + `</details>`;
       }
       if (!hf.rows.length) h += `<div class="hint">пока пусто</div>`;
       hf.rows.forEach((r) => {
