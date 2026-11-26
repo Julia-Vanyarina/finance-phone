@@ -699,3 +699,18 @@ body.in-folder .top h1 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7); }
 .calckeys { align-items: center; }
 .calckeys .calcres { flex: 1.6; font-style: normal; font-weight: 700; color: var(--ink); text-align: right; white-space: nowrap; }
 .calckeys .calcres:empty { display: none; }
+
+/* 💡 выводы по половинам месяца */
+.view-seg button { padding: 9px 4px; font-size: 13px; }
+.card.ins .ins-t { font-weight: 700; font-size: 16px; }
+.ins-n { display: flex; gap: 8px; align-items: flex-start; padding: 7px 10px; margin-top: 6px; border-radius: 12px;
+  font-size: 14px; line-height: 1.35; }
+.ins-n span:first-child { flex: 0 0 auto; }
+.ins-n.good { background: rgba(62, 158, 116, 0.10); }
+.ins-n.warn { background: rgba(226, 120, 158, 0.13); }
+
+/* ✂️ не хватает — что перенести */
+.short-btn { width: 100%; margin: 0 0 10px; border-color: rgba(226, 120, 158, 0.45); }
+.short-row { cursor: pointer; }
+.short-row input { width: 20px; height: 20px; vertical-align: -4px; margin-right: 6px; accent-color: #E2789E; }
+.short-sum { margin: 10px 2px; font-size: 15px; }
