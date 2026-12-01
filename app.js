@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.11.25-b";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.01-a";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1350,6 +1350,7 @@ function renderHealth() {
     <span><i style="background:#D9F2EE;border:1px solid #A9DCD3"></i>фертильные</span><span><i style="background:#8FD3C7"></i>овуляция</span></div>
     <div class="btn-row"><button type="button" class="primary" id="cycToday">${days[today] && days[today].flow ? "Сегодня — без выделений" : "🩸 Сегодня месячные"}</button>
     <button type="button" class="ghost" id="cycDay">Отметить день…</button></div></div>`;
+  if (c) html += cycleMonthCard(days, h) + cycleForecastCard(h) + cycleHistoryCard(h, c);
   // ближайшие приёмы
   const up = (h.visits || []).filter((v) => !v.went);
   html += `<div class="card"><h2>📅 Приёмы</h2>`;
@@ -1403,6 +1404,65 @@ function renderHealth() {
     for (const p of h.plans || []) for (const it of p.items) if (it.id === Number(el.dataset.hp)) return stageDialog(it);
   }));
   $("cycDay").onclick = cycleDialog;
+  const cp = $("cycPrev"), cn = $("cycNext");
+  if (cp) cp.onclick = () => { cycOff -= 1; renderHealth(); };
+  if (cn) cn.onclick = () => { cycOff += 1; renderHealth(); };
+  box.querySelectorAll("[data-cday]").forEach((el) => el.addEventListener("click", () => cycleDayDialog(el.dataset.cday)));
+}
+
+/* 🗓 цикл по месяцам: прошлые — что отмечено, будущие — прогноз; ‹ › листают */
+let cycOff = 0;
+function cycleMonthCard(days, h) {
+  const now = new Date(todayISO() + "T12:00:00");
+  const first = new Date(now.getFullYear(), now.getMonth() + cycOff, 1, 12);
+  const y = first.getFullYear(), m = first.getMonth();
+  const last = new Date(y, m + 1, 0, 12).getDate();
+  const shift = (first.getDay() + 6) % 7;
+  const today = todayISO();
+  let g = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map((w) => `<div class="wd">${w}</div>`).join("");
+  for (let k = 0; k < shift; k++) g += `<div class="blank"></div>`;
+  let n = 0;
+  for (let d = 1; d <= last; d++) {
+    const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const f = days[iso] && days[iso].flow > 0;
+    if (f) n++;
+    const p = iso > today ? (h.pred || {})[iso] : null;
+    const cls = f ? "period" : p === "period" ? "pred" : p || "";
+    g += `<button type="button" class="cyc-c ${cls} ${iso === today ? "today" : ""}" ${iso <= today ? `data-cday="${iso}"` : ""}>${d}</button>`;
+  }
+  return `<div class="card"><div class="cal-head"><button type="button" id="cycPrev">‹</button>
+    <b>${MON_FULL[m]} ${y}</b><button type="button" id="cycNext" ${cycOff >= 6 ? "disabled" : ""}>›</button></div>
+    <div class="cyc-grid">${g}</div>
+    <p class="hint">${cycOff < 0 ? (n ? `Отмечено дней с выделениями: ${n}.` : "В этом месяце отметок нет.") : cycOff > 0 ? "Прогноз — по среднему циклу." : ""}
+    Нажмите на прошедший день — отметить или исправить выделения.</p></div>`;
+}
+function cycleForecastCard(h) {
+  const fc = h.cycle_next || [];
+  if (!fc.length) return "";
+  return `<div class="card"><h2>🔮 Прогноз</h2>` + fc.map((x, i) => `<div class="line"><span><b>${ddmm(x.start)}–${ddmm(x.end)}</b>
+    <span class="muted">${i === 0 ? " · " + whenIn(x.start) : ""}</span><br><span class="muted">фертильные ${ddmm(x.fertile[0])}–${ddmm(x.fertile[1])} · овуляция ≈ ${ddmm(x.ovulation)}</span></span></div>`).join("")
+    + `<p class="hint">Считается по среднему циклу (${h.cycle.cycle} дн.) — чем больше месяцев отмечено, тем точнее.</p></div>`;
+}
+function cycleHistoryCard(h, c) {
+  const hist = h.cycle_hist || [];
+  if (!hist.length) return "";
+  const avg = c.avg || c.cycle;
+  let html = `<div class="card"><h2>📖 Прошлые циклы</h2>`;
+  if (c.min && c.max) html += `<div class="hint" style="margin-bottom:6px">средний цикл ${String(avg).replace(".", ",")} дн. · от ${c.min} до ${c.max} дн. · месячные ≈ ${c.period} дн.</div>`;
+  hist.forEach((x) => {
+    const off = x.len ? x.len - avg : 0;
+    const note = !x.len ? "идёт сейчас" : Math.abs(off) >= 4 ? `<span style="color:var(--red)">${off > 0 ? "длиннее" : "короче"} обычного на ${Math.round(Math.abs(off))} дн.</span>` : "как обычно";
+    html += `<div class="line"><span><b>${ddmm(x.start)}.${x.start.slice(2, 4)}</b> · месячные ${x.days} дн.<br><span class="muted">${note}</span></span>
+      <span class="r">${x.len ? x.len + " дн." : "—"}</span></div>`;
+  });
+  return html + `<p class="hint">Справа — длина цикла: сколько дней до следующих месячных.</p></div>`;
+}
+function cycleDayDialog(iso) {
+  const days = cycleLocal();
+  const cur = (days[iso] && days[iso].flow) || 0;
+  sheetDialog(`<h2>${ddmm(iso)} — выделения</h2>
+    <div class="flow-pick">${FLOW_NAMES.map((n, i) => `<button type="button" class="${i === cur ? "primary" : "ghost"}" data-a="f${i}">${i ? "🩸".repeat(Math.min(i, 3)) + " " : ""}${n}</button>`).join("")}</div>`,
+  (a) => { if (a.startsWith("f")) logCycle(iso, Number(a.slice(1))); });
 }
 
 /* ---------- календарь */

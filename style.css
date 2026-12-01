@@ -714,3 +714,17 @@ body.in-folder .top h1 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7); }
 .short-row { cursor: pointer; }
 .short-row input { width: 20px; height: 20px; vertical-align: -4px; margin-right: 6px; accent-color: #E2789E; }
 .short-sum { margin: 10px 2px; font-size: 15px; }
+
+/* 🗓 цикл по месяцам */
+.cyc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.cyc-grid .wd { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0; }
+.cyc-grid .blank { aspect-ratio: 1 / 1; }
+.cyc-c { aspect-ratio: 1 / 1; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .7);
+  font: inherit; font-size: 14px; color: var(--ink); padding: 0; }
+.cyc-c.period { background: #F48FB1; color: #fff; border-color: #F48FB1; }
+.cyc-c.pred { background: #FCE1EA; border-color: #F7B8CC; }
+.cyc-c.fertile { background: #D9F2EE; border-color: #A9DCD3; }
+.cyc-c.ovulation { background: #8FD3C7; color: #fff; border-color: #8FD3C7; }
+.cyc-c.today { box-shadow: 0 0 0 2px var(--blue); }
+.cal-head button[disabled] { opacity: .35; }
+.flow-pick { display: grid; gap: 8px; margin: 6px 0 4px; }
