@@ -715,16 +715,30 @@ body.in-folder .top h1 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7); }
 .short-row input { width: 20px; height: 20px; vertical-align: -4px; margin-right: 6px; accent-color: #E2789E; }
 .short-sum { margin: 10px 2px; font-size: 15px; }
 
-/* 🗓 цикл по месяцам */
-.cyc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
-.cyc-grid .wd { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0; }
-.cyc-grid .blank { aspect-ratio: 1 / 1; }
-.cyc-c { aspect-ratio: 1 / 1; border-radius: 50%; border: 1px solid rgba(255, 255, 255, .9); background: rgba(255, 255, 255, .7);
+/* 🌸 цикл: кольцо + календарь в одной карточке */
+.cyc-top { display: flex; gap: 14px; align-items: center; margin: 4px 0 8px; }
+.cyc-ring { flex: 0 0 150px; width: 150px; height: 150px; }
+.cyc-ring .rg-n { font-size: 30px; font-weight: 700; fill: var(--ink); }
+.cyc-ring .rg-s { font-size: 11px; fill: var(--muted); }
+.cyc-info { flex: 1; min-width: 0; }
+.cyc-info .cyc-big { font-size: 24px; font-weight: 700; margin-bottom: 4px; }
+.cyc-info .hint { margin: 2px 0 6px; line-height: 1.3; }
+.cyc-fc { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 10px; }
+.cyc-fc span { background: #FCE1EA; border: 1px solid #F7B8CC; border-radius: 999px; padding: 3px 10px; font-size: 13px; }
+.cyc-fc em { font-style: normal; font-size: 12px; color: var(--muted); }
+.cyc-cal { margin-top: 14px; padding-top: 12px; border-top: 1px solid rgba(91, 123, 224, .15); }
+.cyc-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px 2px; justify-items: center; }
+.cyc-grid .cg-w { font-style: normal; font-size: 11px; color: var(--muted); padding: 2px 0 4px; }
+.cyc-c { width: 36px; height: 36px; border-radius: 50%; border: 1px solid transparent; background: transparent;
   font: inherit; font-size: 14px; color: var(--ink); padding: 0; }
-.cyc-c.period { background: #F48FB1; color: #fff; border-color: #F48FB1; }
+.cyc-c.period { background: #F48FB1; color: #fff; }
 .cyc-c.pred { background: #FCE1EA; border-color: #F7B8CC; }
 .cyc-c.fertile { background: #D9F2EE; border-color: #A9DCD3; }
-.cyc-c.ovulation { background: #8FD3C7; color: #fff; border-color: #8FD3C7; }
-.cyc-c.today { box-shadow: 0 0 0 2px var(--blue); }
+.cyc-c.ovulation { background: #6CC4B4; color: #fff; }
+.cyc-c.today { box-shadow: 0 0 0 2px var(--blue); font-weight: 700; }
 .cal-head button[disabled] { opacity: .35; }
+.cyc-hist { margin-top: 10px; }
+.cyc-hist summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 .flow-pick { display: grid; gap: 8px; margin: 6px 0 4px; }
+.now-chip { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; background: #FCE1EA; color: #B4475F;
+  border-radius: 999px; padding: 2px 8px; vertical-align: 2px; }

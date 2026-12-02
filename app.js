@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.01-a";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.02-a";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1038,13 +1038,16 @@ function renderSheet() {
       h += `</div>`;
     }
   } else {
-    sh.halves.forEach((hf) => {
+    /* сейчас период «с аванса» (25 → 9) — его колонка сверху, «с зарплаты» ниже */
+    const curHalf = currentHalfOf(sh);
+    const halvesOrd = curHalf === 2 ? [...sh.halves].sort((a, b) => b.half - a.half) : sh.halves;
+    halvesOrd.forEach((hf) => {
       /* колонка — как вкладыш в папке: сверху остаток и полоска «потрачено из дохода», ниже карточки строк */
       const paid = hf.rows.reduce((a, r) => a + (r.from_fund ? 0 : rowActual(r)), 0);
       const pct = hf.income > 0 ? Math.min(100, paid / hf.income * 100) : 0;
       const st = halfState(sh, hf);
       h += `<div class="half">
-        <div class="half-head"><div><div class="half-t">${esc(hf.title)}</div>
+        <div class="half-head"><div><div class="half-t">${esc(hf.title)}${curHalf === hf.half ? ' <span class="now-chip">сейчас</span>' : ""}</div>
           <div class="half-rest ${st.rest < 0 ? "red" : ""}">${st.approx ? "≈ " : ""}${st.rest < 0 ? (st.approx ? "не хватит " : "не хватает ") + fmt(-st.rest) : (st.approx ? "останется " : "остаток ") + fmt(st.rest)}</div></div>
           <div class="half-io"><span class="green">+${fmt(st.approx ? hf.exp_income : hf.income)}</span><span>−${fmt(hf.expense - st.moved)}</span></div></div>
         <div class="half-bar"><i style="width:${pct}%"></i></div>
@@ -1327,30 +1330,27 @@ function renderHealth() {
   const c = h.cycle;
   const days = cycleLocal();
   const today = todayISO();
-  html += `<div class="card"><h2>🌸 Цикл</h2>`;
+  html += `<div class="card cyc-card"><h2>🌸 Цикл</h2>`;
   if (c) {
     const late = c.late > 0;
     const inP = days[today] && days[today].flow > 0;
-    html += `<div class="cyc-big">${inP ? "Месячные" : "День " + c.day}</div>
-      <div class="hint">${late ? `<span style="color:var(--red)">задержка ${c.late} дн.</span> (ожидались ${ddmm(c.next)})`
-        : c.next ? `следующие ≈ ${ddmm(c.next)} · ${whenIn(c.next)}` : ""}${c.fertile ? ` · фертильные ${ddmm(c.fertile[0])}–${ddmm(c.fertile[1])}` : ""}</div>
-      <div class="hint">цикл ≈ ${c.cycle} дн. · месячные ≈ ${c.period} дн.</div>`;
+    html += `<div class="cyc-top">${cycleRing(c, inP)}
+      <div class="cyc-info">
+        <div class="cyc-big">${inP ? "Месячные" : "День " + c.day}</div>
+        <div class="hint">${late ? `<span style="color:var(--red)">задержка ${c.late} дн.</span>` : c.next ? `следующие ≈ <b>${ddmm(c.next)}</b><br>${whenIn(c.next)}` : ""}</div>
+        ${c.fertile ? `<div class="hint">фертильные<br><b>${ddmm(c.fertile[0])}–${ddmm(c.fertile[1])}</b></div>` : ""}
+        <div class="hint">цикл ≈ ${c.cycle} дн. · месячные ≈ ${c.period} дн.</div>
+      </div></div>`;
+    if ((h.cycle_next || []).length > 1) {
+      html += `<div class="cyc-fc">${h.cycle_next.slice(0, 3).map((x) => `<span>🩸 ${ddmm(x.start)}</span>`).join("")}<em>следующие месячные</em></div>`;
+    }
   } else {
     html += `<div class="hint">Отметьте первый день месячных — программа начнёт считать цикл.</div>`;
   }
-  html += `<div class="cyc-row">`;
-  for (let k = -3; k < 18; k++) {
-    const d = addDays(today, k);
-    const f = days[d] && days[d].flow > 0;
-    const p = (h.pred || {})[d];
-    const cls = f ? "period" : p === "period" ? "pred" : p || "";
-    html += `<div class="cyc-d ${cls} ${d === today ? "today" : ""}"><b>${Number(d.slice(8, 10))}</b>${k === 0 ? "сег." : MON_SHORT[Number(d.slice(5, 7)) - 1]}</div>`;
-  }
-  html += `</div><div class="legend"><span><i style="background:#F48FB1"></i>месячные</span><span><i style="background:#FCE1EA;border:1px solid #F7B8CC"></i>прогноз</span>
-    <span><i style="background:#D9F2EE;border:1px solid #A9DCD3"></i>фертильные</span><span><i style="background:#8FD3C7"></i>овуляция</span></div>
-    <div class="btn-row"><button type="button" class="primary" id="cycToday">${days[today] && days[today].flow ? "Сегодня — без выделений" : "🩸 Сегодня месячные"}</button>
-    <button type="button" class="ghost" id="cycDay">Отметить день…</button></div></div>`;
-  if (c) html += cycleMonthCard(days, h) + cycleForecastCard(h) + cycleHistoryCard(h, c);
+  html += `<div class="btn-row"><button type="button" class="primary" id="cycToday">${days[today] && days[today].flow ? "Сегодня — без выделений" : "🩸 Сегодня месячные"}</button>
+    <button type="button" class="ghost" id="cycDay">Отметить день…</button></div>`;
+  if (c) html += cycleMonthBlock(days, h) + cycleHistoryBlock(h, c);
+  html += `</div>`;
   // ближайшие приёмы
   const up = (h.visits || []).filter((v) => !v.went);
   html += `<div class="card"><h2>📅 Приёмы</h2>`;
@@ -1410,52 +1410,64 @@ function renderHealth() {
   box.querySelectorAll("[data-cday]").forEach((el) => el.addEventListener("click", () => cycleDayDialog(el.dataset.cday)));
 }
 
-/* 🗓 цикл по месяцам: прошлые — что отмечено, будущие — прогноз; ‹ › листают */
+/* 🌸 кольцо цикла, как на ноутбуке: дни по кругу — месячные, фертильные, овуляция; точка — сегодня */
+function cycleRing(c, inP) {
+  const L = Math.max(c.cycle, c.day || 1), R = 62, W = 14, C = 80;
+  const last = c.last;
+  const idx = (iso) => iso ? daysTo(iso) - daysTo(last) + 1 : 0;          // какой это день цикла
+  const fs = c.fertile ? idx(c.fertile[0]) : 0, fe = c.fertile ? idx(c.fertile[1]) : 0, ov = idx(c.ovulation);
+  const pt = (a, r) => [C + r * Math.cos(a), C + r * Math.sin(a)];
+  let segs = "";
+  for (let d = 1; d <= L; d++) {
+    const a0 = -Math.PI / 2 + (d - 1) / L * 2 * Math.PI + 0.012, a1 = -Math.PI / 2 + d / L * 2 * Math.PI - 0.012;
+    const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R);
+    const col = d <= c.period ? "#F48FB1" : d === ov ? "#6CC4B4" : d >= fs && d <= fe ? "#BFE8DF" : d > c.cycle ? "#F3D6A4" : "#E6ECF7";
+    segs += `<path d="M${x0.toFixed(1)} ${y0.toFixed(1)} A${R} ${R} 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}" stroke="${col}" stroke-width="${W}" fill="none"/>`;
+  }
+  const ta = -Math.PI / 2 + ((c.day || 1) - 0.5) / L * 2 * Math.PI, [tx, ty] = pt(ta, R);
+  return `<svg class="cyc-ring" viewBox="0 0 160 160" aria-label="кольцо цикла">${segs}
+    <circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="10" fill="#fff" stroke="#5B7BE0" stroke-width="3"/>
+    <text x="80" y="76" text-anchor="middle" class="rg-n">${c.day || ""}</text>
+    <text x="80" y="96" text-anchor="middle" class="rg-s">${inP ? "месячные" : "день цикла"}</text></svg>`;
+}
+
+/* 🗓 календарь цикла: прошлые месяцы — что отмечено, будущие — прогноз; ‹ › листают */
 let cycOff = 0;
-function cycleMonthCard(days, h) {
+function cycleMonthBlock(days, h) {
   const now = new Date(todayISO() + "T12:00:00");
   const first = new Date(now.getFullYear(), now.getMonth() + cycOff, 1, 12);
   const y = first.getFullYear(), m = first.getMonth();
   const last = new Date(y, m + 1, 0, 12).getDate();
   const shift = (first.getDay() + 6) % 7;
   const today = todayISO();
-  let g = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map((w) => `<div class="wd">${w}</div>`).join("");
-  for (let k = 0; k < shift; k++) g += `<div class="blank"></div>`;
-  let n = 0;
+  let g = ["пн", "вт", "ср", "чт", "пт", "сб", "вс"].map((w) => `<i class="cg-w">${w}</i>`).join("");
+  for (let k = 0; k < shift; k++) g += `<i></i>`;
   for (let d = 1; d <= last; d++) {
     const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
     const f = days[iso] && days[iso].flow > 0;
-    if (f) n++;
     const p = iso > today ? (h.pred || {})[iso] : null;
     const cls = f ? "period" : p === "period" ? "pred" : p || "";
     g += `<button type="button" class="cyc-c ${cls} ${iso === today ? "today" : ""}" ${iso <= today ? `data-cday="${iso}"` : ""}>${d}</button>`;
   }
-  return `<div class="card"><div class="cal-head"><button type="button" id="cycPrev">‹</button>
+  return `<div class="cyc-cal"><div class="cal-head"><button type="button" id="cycPrev">‹</button>
     <b>${MON_FULL[m]} ${y}</b><button type="button" id="cycNext" ${cycOff >= 6 ? "disabled" : ""}>›</button></div>
     <div class="cyc-grid">${g}</div>
-    <p class="hint">${cycOff < 0 ? (n ? `Отмечено дней с выделениями: ${n}.` : "В этом месяце отметок нет.") : cycOff > 0 ? "Прогноз — по среднему циклу." : ""}
-    Нажмите на прошедший день — отметить или исправить выделения.</p></div>`;
+    <div class="legend"><span><i style="background:#F48FB1"></i>месячные</span><span><i style="background:#FCE1EA;border:1px solid #F7B8CC"></i>прогноз</span>
+      <span><i style="background:#D9F2EE;border:1px solid #A9DCD3"></i>фертильные</span><span><i style="background:#6CC4B4"></i>овуляция</span></div>
+    <p class="hint">Нажмите на прошедший день — отметить или исправить выделения.</p></div>`;
 }
-function cycleForecastCard(h) {
-  const fc = h.cycle_next || [];
-  if (!fc.length) return "";
-  return `<div class="card"><h2>🔮 Прогноз</h2>` + fc.map((x, i) => `<div class="line"><span><b>${ddmm(x.start)}–${ddmm(x.end)}</b>
-    <span class="muted">${i === 0 ? " · " + whenIn(x.start) : ""}</span><br><span class="muted">фертильные ${ddmm(x.fertile[0])}–${ddmm(x.fertile[1])} · овуляция ≈ ${ddmm(x.ovulation)}</span></span></div>`).join("")
-    + `<p class="hint">Считается по среднему циклу (${h.cycle.cycle} дн.) — чем больше месяцев отмечено, тем точнее.</p></div>`;
-}
-function cycleHistoryCard(h, c) {
+function cycleHistoryBlock(h, c) {
   const hist = h.cycle_hist || [];
   if (!hist.length) return "";
   const avg = c.avg || c.cycle;
-  let html = `<div class="card"><h2>📖 Прошлые циклы</h2>`;
-  if (c.min && c.max) html += `<div class="hint" style="margin-bottom:6px">средний цикл ${String(avg).replace(".", ",")} дн. · от ${c.min} до ${c.max} дн. · месячные ≈ ${c.period} дн.</div>`;
+  let html = `<details class="cyc-hist"><summary>📖 Прошлые циклы · средний ${String(avg).replace(".", ",")} дн.${c.min && c.max ? ` (${c.min}–${c.max})` : ""}</summary>`;
   hist.forEach((x) => {
     const off = x.len ? x.len - avg : 0;
-    const note = !x.len ? "идёт сейчас" : Math.abs(off) >= 4 ? `<span style="color:var(--red)">${off > 0 ? "длиннее" : "короче"} обычного на ${Math.round(Math.abs(off))} дн.</span>` : "как обычно";
-    html += `<div class="line"><span><b>${ddmm(x.start)}.${x.start.slice(2, 4)}</b> · месячные ${x.days} дн.<br><span class="muted">${note}</span></span>
+    const note = !x.len ? "идёт сейчас" : Math.abs(off) >= 4 ? `<span style="color:var(--red)">${off > 0 ? "длиннее" : "короче"} обычного на ${Math.round(Math.abs(off))} дн.</span>` : "";
+    html += `<div class="line"><span><b>${ddmm(x.start)}.${x.start.slice(2, 4)}</b> · месячные ${x.days} дн.${note ? `<br><span class="muted">${note}</span>` : ""}</span>
       <span class="r">${x.len ? x.len + " дн." : "—"}</span></div>`;
   });
-  return html + `<p class="hint">Справа — длина цикла: сколько дней до следующих месячных.</p></div>`;
+  return html + `<p class="hint">Справа — длина цикла: сколько дней до следующих месячных.</p></details>`;
 }
 function cycleDayDialog(iso) {
   const days = cycleLocal();
@@ -2093,6 +2105,15 @@ function editEntry(e) {
 }
 
 /* ------------------------------------------------------------------ лист действий */
+function currentHalfOf(sh) {
+  /* какая половина листа идёт сегодня: 1 — с 10 по 24, 2 — с 25 по 9 следующего месяца; 0 — лист не текущий */
+  const t = todayISO(), ym = `${sh.year}-${String(sh.month).padStart(2, "0")}`;
+  const ny = sh.month === 12 ? sh.year + 1 : sh.year, nm = sh.month === 12 ? 1 : sh.month + 1;
+  const nxt = `${ny}-${String(nm).padStart(2, "0")}`;
+  if (t >= `${ym}-10` && t <= `${ym}-24`) return 1;
+  if (t >= `${ym}-25` && t <= `${nxt}-09`) return 2;
+  return 0;
+}
 /* ------------------------------------------------------------------ правки строк, которые ещё не ушли на компьютер */
 function pendingRowEdit(id) {
   return entries.find((e) => e.kind === "rowedit" && e.row_id === id && e.status !== "done" && !e.deleted) || null;
@@ -2627,7 +2648,8 @@ function renderCredits() {
   if (!box) return;
   if (!snap) { box.innerHTML = `<div class="card empty">Кредиты появятся после синхронизации.</div>`; return; }
   let h = staleBanner() + nocreditLine();
-  h += `<button type="button" class="ghost" style="width:100%;margin:0 0 10px" data-borrow="1">🤝 Взяла в долг (кредитка, у человека)</button>`;
+  h += `<div class="btn-row" style="margin:0 0 10px"><button type="button" class="ghost" data-inst="1">🛍 Сплит / рассрочка</button>
+    <button type="button" class="ghost" data-borrow="1">🤝 Взяла в долг</button></div>`;
   const bpend = pendingOf("borrow");
   if (bpend.length) h += `<div class="card soft">${bpend.map((x) => `🤝 ${esc(x.p.who)} · ${fmtExact(x.p.sum)} · вернуть ${ddmm(x.p.due)} <span class="badge pending">ждёт отправки</span>`).join("<br>")}</div>`;
   if (!snap.debts) {
@@ -3015,11 +3037,12 @@ function init() {
   document.addEventListener("click", (ev) => {
     const fo = ev.target.closest ? ev.target.closest("[data-folder]") : null;
     if (fo) { openFolder(fo.dataset.folder, fo); return; }
-    const t = ev.target.closest ? ev.target.closest("[data-quickdone],[data-view],[data-spend],[data-pay],[data-extra],[data-sheet],[data-mode2],[data-fund],[data-fundpay],[data-go],[data-row],[data-addrow],[data-op],[data-opsm],[data-short],[data-defer],[data-borrow]") : null;
+    const t = ev.target.closest ? ev.target.closest("[data-quickdone],[data-view],[data-spend],[data-pay],[data-extra],[data-sheet],[data-mode2],[data-fund],[data-fundpay],[data-go],[data-row],[data-addrow],[data-op],[data-opsm],[data-short],[data-defer],[data-borrow],[data-inst]") : null;
     if (!t) return;
     if (t.dataset.short !== undefined) { shortageDialog(sheetIdx, Number(t.dataset.short)); return; }
     if (t.dataset.defer !== undefined) { deferredDialog(); return; }
     if (t.dataset.borrow !== undefined) { borrowDialog(); return; }
+    if (t.dataset.inst !== undefined) { installmentDialog(); return; }
     if (t.dataset.quickdone !== undefined) { ev.stopPropagation(); quickDone(Number(t.dataset.quickdone)); }
     else if (t.dataset.view !== undefined) setView(t.dataset.view);
     else if (t.dataset.spend !== undefined) { ev.stopPropagation(); spendFromRow(Number(t.dataset.spend)); }
