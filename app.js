@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.02-a";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.03-a";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1005,9 +1005,9 @@ function renderSheet() {
   } else if (sheetMode === "cats") {
     const cats = new Map();
     sh.halves.forEach((hf) => hf.rows.forEach((r) => {
-      if (r.credit && !cats.has(r.category)) cats.set(r.category, { plan: 0, fact: 0, n: 0 });
-      const c = cats.get(r.category) || { plan: 0, fact: 0, n: 0 };
-      c.plan += r.amount; c.fact += rowActual(r); c.n += 1; cats.set(r.category, c);
+      const cat = r.acat || r.category;           /* сплит Лавки — в «Продуктах» */
+      const c = cats.get(cat) || { plan: 0, fact: 0, n: 0 };
+      c.plan += r.amount; c.fact += rowActual(r); c.n += 1; cats.set(cat, c);
     }));
     pend.filter((e) => e.kind === "expense").forEach((e) => {
       const c = cats.get(e.category) || { plan: 0, fact: 0, n: 0, phone: 0 };
@@ -1651,6 +1651,9 @@ function installmentDialog() {
     <label style="display:flex;gap:10px;align-items:center;margin:2px 2px 8px"><input type="checkbox" id="inPaid" checked> первый платёж уже списали</label>
     <label style="display:flex;gap:10px;align-items:center;margin:2px 2px 8px"><input type="checkbox" id="inPayoff"> закрою остаток разом</label>
     <label class="field" id="inPayoffF" hidden><span>Когда закрою</span><input id="inPayoffD" type="date" value="${nextPayday()}"></label>
+    <label class="field"><span>Что купила — для аналитики</span><select id="inPurp"><option value="">— как кредит (не покупка)</option>${
+      ((snap && snap.categories && snap.categories.expense) || EXPENSE_DEFAULT).filter((c) => c !== "Кредиты и платежи" && !c.startsWith("В фонд"))
+        .map((c) => `<option>${esc(c)}</option>`).join("")}</select></label>
     <label style="display:flex;gap:10px;align-items:center;margin:2px 2px 10px"><input type="checkbox" id="inReset" checked> новый долг — счёт «без кредитов» заново</label>
     <p class="hint" id="inPrev"></p>
     <button class="primary" data-a="save">Записать</button>`, (a) => {
@@ -1659,9 +1662,21 @@ function installmentDialog() {
     if (!(total > 0)) { toast("Впишите сумму покупки"); return false; }
     const name = `${$("inSvc").value} ${$("inWhat").value.trim()}`.trim();
     const p = { name, amount: total, n, every: Number($("inEvery").value), first: $("inFirst").value || todayISO(),
-      paid: $("inPaid").checked, payoff: $("inPayoff").checked ? $("inPayoffD").value : null, reset: $("inReset").checked };
+      paid: $("inPaid").checked, payoff: $("inPayoff").checked ? $("inPayoffD").value : null, reset: $("inReset").checked,
+      purpose: $("inPurp").value };
     pushGeneric("installment", p, `${name} · ${fmt(total)}`, "🛍", p.first);
     toast(`«${name}» ${fmt(total)} — уйдёт на сервер, платежи появятся в листах`);
+  });
+  /* «Лавка» → Продукты, «ЗЯ» → Красота и уход, Озон/WB → Маркетплейсы — подставляем сами, можно поменять */
+  let purpTouched = false;
+  bg.querySelector("#inPurp").addEventListener("change", () => { purpTouched = true; });
+  bg.querySelector("#inWhat").addEventListener("input", () => {
+    if (purpTouched) return;
+    const s = $("inWhat").value.toLowerCase();
+    const g = /лавк|перекр|самокат|вкусвилл/.test(s) ? "Продукты" : /(^|\s)зя(\s|$)|золот|летуал/.test(s) ? "Красота и уход"
+      : /озон|ozon|wb|вб|wildberr|маркет/.test(s) ? "Маркетплейсы" : "";
+    const sel = $("inPurp");
+    if ([...sel.options].some((o) => o.value === g || o.text === g)) sel.value = g;
   });
   const prev = () => {
     const total = parseAmount($("inSum").value), n = Math.max(1, parseInt($("inN").value, 10) || 4);
@@ -2421,15 +2436,17 @@ function editRowDialog(id, r, half, moving) {
     <p class="hint">Новая дата — строка переедет в нужный месяц (1–9 число в колонке «С аванса» — это лист прошлого месяца).</p>
     <label class="field"><span>Дата</span><input id="reDate" type="date" value="${esc(r.date || todayISO())}"></label>
     <label class="field"><span>Сумма</span><input id="reAmount" inputmode="decimal" value="${String(r.amount).replace(".", ",")}"></label>
+    ${r.spent ? `<button type="button" class="ghost small" data-a="exact" style="margin:-4px 0 10px">= ровно потрачено: ${fmtExact(r.spent)}</button>` : ""}
     <label class="field"><span>Колонка</span><select id="reHalf"><option value="1" ${half === 1 ? "selected" : ""}>С зарплаты</option>
       <option value="2" ${half === 2 ? "selected" : ""}>С аванса</option></select></label>
     <button class="primary" data-a="save">Сохранить</button>`, (a) => {
+    if (a === "exact") { $("reAmount").value = String(Math.round(r.spent * 100) / 100).replace(".", ","); return false; }
     if (a !== "save") return;
     const nd = $("reDate").value, amount = parseAmount($("reAmount").value), nh = Number($("reHalf").value);
     if (!nd) { toast("Укажите дату"); return false; }
     if (!(amount > 0)) { toast("Введите сумму"); return false; }
     if (r.spent && amount < r.spent - 0.005) {
-      toast(`Из строки уже потрачено ${fmt(r.spent)} — меньше нельзя. Впишите ${fmt(r.spent)} или больше`, 4500);
+      toast(`Из строки уже потрачено ${fmtExact(r.spent)} (с копейками) — меньше нельзя. Нажмите «= ровно потрачено»`, 5000);
       return false;
     }
     entries.unshift({ id: uid(), created: new Date().toISOString(), date: todayISO(), kind: "rowedit", amount,
