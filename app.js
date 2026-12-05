@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.05-c";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.05-f";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1360,13 +1360,18 @@ function renderHealth() {
   if (c) html += cycleMonthBlock(days, h) + cycleHistoryBlock(h, c);
   html += `</div>`;
   // ближайшие приёмы
-  const up = (h.visits || []).filter((v) => !v.went);
+  /* убранные на телефоне — не показываем, перенесённые — с новой датой (пока не дошло до компьютера) */
+  const gone = new Set(pendingOf("visit_del").map((e) => e.p.visit_id));
+  const moved = new Map(pendingOf("visit_move").reverse().map((e) => [e.p.visit_id, e.p.day]));
+  const up = (h.visits || []).filter((v) => !v.went && !gone.has(v.id))
+    .map((v) => moved.has(v.id) ? { ...v, date: moved.get(v.id), future: moved.get(v.id) >= todayISO(), movedNow: true } : v)
+    .sort((a, b) => a.date.localeCompare(b.date));
   html += `<div class="card"><h2>📅 Приёмы</h2>`;
   if (!up.length) html += `<div class="hint">Запланированных приёмов нет. Этап плана лечения — нажмите на него ниже: «Записалась» или «Сходила».</div>`;
   up.forEach((v) => {
     const pend = pendingOf("visit_done", (p) => p.visit_id === v.id).length;
     html += `<div class="item tap" data-visit="${v.id}">${dchip(v.date)}<div class="tx"><b>${esc(v.title)}</b>
-      <div class="s">${v.clinic ? esc(v.clinic) + " · " : ""}${pend ? "✓ отмечено, ждёт отправки" : v.future ? whenIn(v.date) : "<span style='color:var(--red)'>сходили? нажмите, чтобы отметить</span>"}${v.reason ? " · " + esc(v.reason) : ""}</div></div>
+      <div class="s">${v.clinic ? esc(v.clinic) + " · " : ""}${pend ? "✓ отмечено, ждёт отправки" : v.movedNow ? "📅 перенесено, ждёт отправки" : v.future ? whenIn(v.date) : "<span style='color:var(--red)'>сходили? нажмите — отметить, перенести или убрать</span>"}${v.reason ? " · " + esc(v.reason) : ""}</div></div>
       <div class="am">${v.plan ? "≈ " + fmt(v.plan) : ""}</div></div>`;
   });
   html += `</div>`;
@@ -1406,7 +1411,7 @@ function renderHealth() {
   box.innerHTML = html;
   $("cycToday").onclick = () => { const on = days[today] && days[today].flow; logCycle(today, on ? 0 : 3); };
   box.querySelectorAll("[data-visit]").forEach((el) => el.addEventListener("click", () => {
-    const v = (h.visits || []).find((x) => x.id === Number(el.dataset.visit)); if (v) visitDialog(v);
+    const v = up.find((x) => x.id === Number(el.dataset.visit)); if (v) visitDialog(v);
   }));
   box.querySelectorAll("[data-hp]").forEach((el) => el.addEventListener("click", () => {
     for (const p of h.plans || []) for (const it of p.items) if (it.id === Number(el.dataset.hp)) return stageDialog(it);
@@ -1599,7 +1604,7 @@ function renderCal() {
 /* ------------------------------------------------------------------ записи «как есть» (поводы, счётчик, здоровье, рассрочка) */
 const GENERIC_KINDS = ["installment", "occ_new", "occ_set", "nocredit", "hp_book", "hp_done", "visit_done",
   "wallet_save", "wallet_del", "wallet_done", "wallet_money", "wallet_move", "pay_set", "pay_extra", "refund_add", "refund_got",
-  "occ_gift", "rowkeep", "defrestore", "borrow", "gift_set"];
+  "occ_gift", "rowkeep", "defrestore", "borrow", "gift_set", "visit_del", "visit_move"];
 function pushGeneric(kind, p, title, icon, date) {
   entries.unshift({ id: uid(), created: new Date().toISOString(), date: date || todayISO(), kind, p, title, icon: icon || "•",
     amount: 0, category: "", note: title, mode: "send", status: "pending" });
@@ -1734,8 +1739,28 @@ function doneDialog(title, day, cost, send) {
   });
 }
 function visitDialog(v) {
-  doneDialog(v.title, v.date > todayISO() ? todayISO() : v.date, v.plan, (p) =>
-    pushGeneric("visit_done", { visit_id: v.id, ...p }, `Сходила: ${v.title}`, "🩺", p.day));
+  /* приём: сходила / перенести / не пойду — убрать */
+  sheetDialog(`<h2>${esc(v.title)}</h2><p class="hint">${ddmm(v.date)}${v.clinic ? " · " + esc(v.clinic) : ""}${v.plan ? " · ≈ " + fmt(v.plan) : ""}</p>
+    <button class="primary" data-a="done">✓ Сходила…</button>
+    <button class="ghost" data-a="move">📅 Перенести на другую дату…</button>
+    <button class="ghost" data-a="del" style="color:var(--red)">🗑 Не пойду — убрать приём</button>`, (a) => {
+    if (a === "done") setTimeout(() => doneDialog(v.title, v.date > todayISO() ? todayISO() : v.date, v.plan, (p) =>
+      pushGeneric("visit_done", { visit_id: v.id, ...p }, `Сходила: ${v.title}`, "🩺", p.day)), 50);
+    if (a === "move") setTimeout(() => sheetDialog(`<h2>📅 ${esc(v.title)}</h2>
+        <label class="field"><span>Новая дата</span><input id="vmDay" type="date" value="${v.date > todayISO() ? v.date : todayISO()}"></label>
+        <button class="primary" data-a="ok">Перенести</button>`, (b) => {
+        if (b !== "ok") return;
+        const day = $("vmDay").value;
+        if (!day) { toast("Укажите дату"); return false; }
+        pushGeneric("visit_move", { visit_id: v.id, day, title: v.title }, `📅 ${v.title} → ${ddmm(day)}`, "📅");
+        toast("Перенесено — уйдёт на компьютер");
+      }), 50);
+    if (a === "del") {
+      if (!confirm(`Убрать приём «${v.title}» ${ddmm(v.date)}? Если это этап плана лечения — он останется в плане, без даты.`)) return false;
+      pushGeneric("visit_del", { visit_id: v.id, title: v.title }, `🗑 Приём убран: ${v.title}`, "🩺");
+      toast("Приём убран");
+    }
+  });
 }
 
 /* ------------------------------------------------------------------ 🎉 поводы */
