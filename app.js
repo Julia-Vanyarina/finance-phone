@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.03-a";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.05-b";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -806,6 +806,7 @@ const SECTIONS = {
   cal:     { name: "Календарь",    color: "#D7DCF6", ink: "#2E3B78" },
   bank:    { name: "Сверка",       color: "#E2EEFA", ink: "#2A4566" },
   ops:     { name: "Операции",     color: "#F8E3EB", ink: "#6A3348" },
+  gifts:   { name: "Подарки",      color: "#D6EBDD", ink: "#2C5A3F" },
 };
 function tulips(cls = "") {
   /* два размытых тюльпана — голубой и персиковый, как на картинке */
@@ -873,7 +874,13 @@ function homeFolders() {
     ["bank", bank ? `сверка ${ddmm(bank)}` : "ещё не было", "сверить карты и наличные"],
     ["ops", "всё записанное", "поиск: кафе, такси, Озон…"],
   ];
-  const tabPos = ["l", "m", "r", "m", "l", "r", "m", "l", "r"];
+  const gs = giftSummary();
+  if (gs && (gs.givers.length || gs.ny_soon)) {
+    /* 🎄 подарки — сразу после «Поводов», пока есть кому дарить (или Новый год скоро) */
+    items.splice(6, 0, ["gifts", gs.givers.length ? (gs.todo.length ? `купить ${gs.todo.length}` : "всё куплено 🎉") : "кому дарю?",
+      gs.givers.length ? (gs.todo.length ? `на ${fmt(gs.left)} · куплено ${gs.bought.length} из ${gs.givers.length}` : `${gs.givers.length} подарков · ${fmt(gs.total)}`) : "отметьте, кому дарите"]);
+  }
+  const tabPos = ["l", "m", "r", "m", "l", "r", "m", "l", "r", "m"];
   return `<div class="folders">` + items.map(([k, big, sub], i) => {
     const sec = SECTIONS[k];
     return `<button type="button" class="folder tab-${tabPos[i]}" data-folder="${k}" style="--fc:${sec.color};--fi:${sec.ink};z-index:${i + 1}">
@@ -884,7 +891,7 @@ function homeFolders() {
 }
 function openFolder(k, el) {
   const go = () => {
-    if (["funds", "wallet", "health", "occ", "cal"].includes(k)) { cfg.moreTab = k; saveCfg(); showPage("more"); }
+    if (["funds", "wallet", "health", "occ", "cal", "gifts"].includes(k)) { cfg.moreTab = k; saveCfg(); showPage("more"); }
     else showPage(k);
   };
   if (el) { el.classList.add("lift"); setTimeout(go, 180); } else go();
@@ -964,7 +971,7 @@ function renderUsage() {
   const list = Object.entries(u).filter(([k]) => k !== "_since").sort((a, b) => b[1].n - a[1].n);
   if (!list.length) { box.innerHTML = `<p class="hint">Счётчики только начали копиться — загляните через пару недель.</p>`; return; }
   const mx = list[0][1].n;
-  const all = Object.keys(SECTIONS).concat(["add", "more:funds", "more:wallet", "more:health", "more:occ", "more:cal"]);
+  const all = Object.keys(SECTIONS).concat(["add", "more:funds", "more:wallet", "more:health", "more:occ", "more:cal", "more:gifts"]);
   const never = [...new Set(all.map(name))].filter((n) => !list.some(([k]) => name(k) === n));
   box.innerHTML = `<p class="hint">С ${esc(u._since.split("-").reverse().join("."))} · считается только в этом телефоне</p>` +
     list.map(([k, x]) => `<div style="padding:4px 0"><div class="line" style="border:0;padding:0"><span>${esc(name(k))}</span>
@@ -1053,7 +1060,7 @@ function renderSheet() {
         <div class="half-bar"><i style="width:${pct}%"></i></div>
         <div class="hint" style="margin:4px 2px 10px">${st.approx
           ? `🕐 ${hf.half === 2 ? "аванс ещё не пришёл" : "зарплата ещё не пришла"}: ожидается ≈${fmt(hf.exp_income)}${hf.exp_why ? " · " + esc(hf.exp_why) : ""}`
-          : `оплачено ${fmt(paid)} из дохода ${fmt(hf.income)}`}${st.moved ? `<br>📅 с учётом переноса ${fmt(st.moved)} (ждёт отправки)` : ""}</div>`;
+          : `оплачено ${fmt(paid)} из дохода ${fmt(hf.income)}`}${Math.abs(hf.carry || 0) >= 1 ? `<br>↪ ${hf.half === 1 ? "с аванса прошлого месяца" : "с зарплаты"} ${hf.carry > 0 ? "+" : "−"}${fmt(Math.abs(hf.carry))}` : ""}${st.moved ? `<br>📅 с учётом переноса ${fmt(st.moved)} (ждёт отправки)` : ""}</div>`;
       if (st.rest < -0.5) h += `<button type="button" class="ghost small short-btn" data-short="${hf.half}">✂️ Не хватает — что перенести?</button>`;
       if (hf.incomes.length) {
         h += `<details class="inc"><summary>доходы · ${hf.incomes.length}</summary>` + hf.incomes.map((r) =>
@@ -1292,6 +1299,7 @@ function renderMore() {
   if (t === "cal") renderCal();
   if (t === "occ") renderOcc();
   if (t === "wallet") renderWallet();
+  if (t === "gifts") renderGifts();
 }
 
 /* ---------- здоровье */
@@ -1591,7 +1599,7 @@ function renderCal() {
 /* ------------------------------------------------------------------ записи «как есть» (поводы, счётчик, здоровье, рассрочка) */
 const GENERIC_KINDS = ["installment", "occ_new", "occ_set", "nocredit", "hp_book", "hp_done", "visit_done",
   "wallet_save", "wallet_del", "wallet_done", "wallet_money", "wallet_move", "pay_set", "pay_extra", "refund_add", "refund_got",
-  "occ_gift", "rowkeep", "defrestore", "borrow"];
+  "occ_gift", "rowkeep", "defrestore", "borrow", "gift_set"];
 function pushGeneric(kind, p, title, icon, date) {
   entries.unshift({ id: uid(), created: new Date().toISOString(), date: date || todayISO(), kind, p, title, icon: icon || "•",
     amount: 0, category: "", note: title, mode: "send", status: "pending" });
@@ -1975,6 +1983,93 @@ function walletCardBind() {
   if ($("wFold")) $("wFold").onclick = () => { cfg.walletFold = cfg.walletFold === false; saveCfg(); renderSummary(); };
   if ($("wOpen")) $("wOpen").onclick = () => { cfg.moreTab = "wallet"; saveCfg(); showPage("more"); renderMore(); };
 }
+/* ------------------------------------------------------------------ 🎄 подарки к Новому году */
+function giftItems() {
+  /* список из сводки + изменения с телефона, ещё не дошедшие до компьютера (старые — первыми) */
+  const g = snap && snap.gifts;
+  if (!g) return null;
+  const map = new Map(g.items.map((x) => [x.person, { ...x }]));
+  pendingOf("gift_set").slice().reverse().forEach((e) => {
+    const p = e.p || {};
+    let x = map.get(p.person);
+    if (!x) { if (!p.new) return; x = { id: null, person: p.person, idea: "", budget: 0, give: 1, bought: 0 }; map.set(p.person, x); }
+    ["give", "bought", "idea", "budget"].forEach((k) => { if (k in p) x[k] = k === "give" || k === "bought" ? (p[k] ? 1 : 0) : p[k]; });
+    if (p.bought) x.give = 1;
+    x.pending = true;
+  });
+  return [...map.values()];
+}
+function giftSummary() {
+  const list = giftItems();
+  if (!list) return null;
+  const givers = list.filter((x) => x.give), todo = givers.filter((x) => !x.bought), bought = givers.filter((x) => x.bought);
+  const days = Math.round((new Date(snap.gifts.ny + "T00:00:00") - new Date(todayISO() + "T00:00:00")) / 864e5);
+  return { list, givers, todo, bought, days, ny_soon: days >= 0 && days <= 60,
+    total: givers.reduce((a, x) => a + (x.budget || 0), 0), left: todo.reduce((a, x) => a + (x.budget || 0), 0) };
+}
+function giftPush(person, p, title, icon) {
+  pushGeneric("gift_set", { occasion: snap.gifts.occasion, person, ...p }, title, icon || "🎄");
+}
+function renderGifts() {
+  const box = $("gifts");
+  const s = giftSummary();
+  if (!s) { box.innerHTML = `<div class="card empty">Подарки появятся после обновления программы на компьютере и сервера.</div>`; return; }
+  const ideaOf = (x) => x.idea ? esc(x.idea) : `<span class="muted">идея?</span>`;
+  const money = (x) => x.budget ? fmt(x.budget) : `<span class="muted">бюджет?</span>`;
+  let h = `<div class="card"><b>${esc(snap.gifts.occasion)}</b>${s.days >= 0 ? ` · до Нового года <b>${s.days}</b> ${plural(s.days, "день", "дня", "дней")}` : ""}
+    <div style="margin-top:4px">Дарю: <b>${s.givers.length}</b> · куплено <b>${s.bought.length}</b> из ${s.givers.length}</div>
+    ${s.todo.length ? `<div>Осталось купить: <b>${s.todo.length}</b> на <b class="red">${fmt(s.left)}</b>${s.total !== s.left ? ` · всего ${fmt(s.total)}` : ""}</div>`
+      : s.givers.length ? `<div class="green">🎉 Все подарки куплены · ${fmt(s.total)}</div>` : ""}
+    ${s.givers.filter((x) => !x.budget).length ? `<div class="hint" style="margin:4px 0 0">без бюджета: ${s.givers.filter((x) => !x.budget).map((x) => esc(x.person)).join(", ")}</div>` : ""}</div>`;
+  if (s.todo.length) {
+    h += `<h3 class="sect">Купить</h3><div class="card">` + s.todo.map((x) => `<div class="line" style="gap:10px;align-items:center">
+        <button type="button" class="ghost small" data-gbuy="${esc(x.person)}" style="width:auto;padding:4px 10px" title="Купила">○</button>
+        <span class="tap" data-gedit="${esc(x.person)}" style="flex:1"><b>${esc(x.person)}</b> — ${ideaOf(x)}${x.pending ? ` <span class="hint">· ждёт отправки</span>` : ""}</span>
+        <span class="r">${money(x)}</span></div>`).join("") + `</div>`;
+  } else if (!s.givers.length) {
+    h += `<div class="card empty">Отметьте ниже, кому в этом году дарите подарок, — здесь будет список, что купить.</div>`;
+  }
+  if (s.bought.length) {
+    h += `<h3 class="sect">Куплено ✓</h3><div class="card">` + s.bought.map((x) => `<div class="line" style="gap:10px;align-items:center;opacity:.65">
+        <button type="button" class="ghost small" data-gunbuy="${esc(x.person)}" style="width:auto;padding:4px 10px" title="Снять отметку">✓</button>
+        <span class="tap" data-gedit="${esc(x.person)}" style="flex:1;text-decoration:line-through">${esc(x.person)} — ${ideaOf(x)}</span>
+        <span class="r">${money(x)}</span></div>`).join("") + `</div>`;
+  }
+  const others = s.list.filter((x) => !x.give);
+  if (others.length) {
+    h += `<details class="card" id="gOthers"${!s.givers.length || cfg.giftOthers ? " open" : ""}><summary>Не дарю · ${others.length} — нажмите «+», если дарю</summary>` +
+      others.map((x) => `<div class="line" style="gap:10px;align-items:center">
+        <span class="muted" style="flex:1">${esc(x.person)}</span>
+        <button type="button" class="ghost small" data-ggive="${esc(x.person)}" style="width:auto;padding:4px 12px">+ дарю</button></div>`).join("") + `</details>`;
+  }
+  h += `<button type="button" class="ghost" id="gAdd" style="margin-top:10px">+ Добавить человека</button>`;
+  box.innerHTML = h;
+  const find = (p) => s.list.find((x) => x.person === p);
+  box.querySelectorAll("[data-gbuy]").forEach((b) => b.onclick = () => { giftPush(b.dataset.gbuy, { bought: 1 }, `🎁 ${b.dataset.gbuy}: куплено`, "🎁"); toast(`🎁 ${b.dataset.gbuy} — куплено ✓`); });
+  box.querySelectorAll("[data-gunbuy]").forEach((b) => b.onclick = () => giftPush(b.dataset.gunbuy, { bought: 0 }, `🎄 ${b.dataset.gunbuy}: ещё не куплено`));
+  box.querySelectorAll("[data-ggive]").forEach((b) => b.onclick = () => giftPush(b.dataset.ggive, { give: 1 }, `🎄 ${b.dataset.ggive}: дарю`));
+  box.querySelectorAll("[data-gedit]").forEach((el) => el.onclick = () => giftDialog(find(el.dataset.gedit)));
+  $("gAdd").onclick = () => giftDialog(null);
+  if ($("gOthers")) $("gOthers").ontoggle = () => { cfg.giftOthers = $("gOthers").open; saveCfg(); };   /* открыто — пока отмечаете */
+}
+function giftDialog(x) {
+  const bg = sheetDialog(`<h2>${x ? "🎄 " + esc(x.person) : "🎄 Кому ещё"}</h2>
+    ${x ? "" : `<label class="field"><span>Имя</span><input id="gpName" placeholder="Тайный Санта, коллега…"></label>`}
+    <label class="field"><span>Идея подарка</span><input id="gpIdea" value="${esc(x ? x.idea : "")}" placeholder="духи, пряжа, сертификат…"></label>
+    <label class="field"><span>Бюджет</span><input id="gpSum" inputmode="decimal" value="${x && x.budget ? String(x.budget).replace(".", ",") : ""}" placeholder="0"></label>
+    ${x ? `<label style="display:flex;gap:10px;align-items:center;margin:8px 2px"><input type="checkbox" id="gpGive" ${x.give ? "checked" : ""}> дарю в этом году</label>
+    <label style="display:flex;gap:10px;align-items:center;margin:8px 2px 12px"><input type="checkbox" id="gpBought" ${x.bought ? "checked" : ""}> куплено</label>` : ""}
+    <button class="primary" data-a="save">Сохранить</button>`, (a) => {
+    if (a !== "save") return;
+    const name = x ? x.person : $("gpName").value.trim();
+    if (!name) { toast("Впишите имя"); return false; }
+    const p = { idea: $("gpIdea").value.trim(), budget: parseAmount($("gpSum").value || "0") || 0 };
+    if (x) { p.give = $("gpGive").checked ? 1 : 0; p.bought = $("gpBought").checked ? 1 : 0; }
+    else { p.new = true; p.give = 1; }
+    giftPush(name, p, x ? `🎄 ${name}: подарок изменён` : `🎄 ${name} — в списке подарков`);
+  });
+  if (!x) setTimeout(() => $("gpName") && $("gpName").focus(), 50);
+}
 function renderWallet() {
   const box = $("wallet");
   if (!snap || !snap.wallet) { box.innerHTML = `<div class="card empty">«До зарплаты» появится после обновления сервера и ноутбука.</div>`; return; }
@@ -2148,7 +2243,7 @@ function halfState(sh, hf) {
   hf.rows.forEach((r) => { const ed = pendingRowEdit(r.id); if (ed && !r.from_fund && movesOut(ed, sh, hf.half)) moved += r.amount; });
   const approx = !hf.regular && hf.exp_income > 0;
   const inc = approx ? hf.exp_income : hf.income;
-  return { approx, moved, rest: inc - (hf.expense - moved) };
+  return { approx, moved, rest: inc - (hf.expense - moved) + (hf.carry || 0) };   /* ↪ + остаток прошлой колонки */
 }
 function nextPayTarget(sh, half) {
   /* куда переносить: из «С аванса» — на зарплату 10-го следующего месяца, из «С зарплаты» — на аванс 25-го */
@@ -3013,7 +3108,7 @@ function showPage(p) {
   if (sec) { document.body.style.setProperty("--fc", sec.color); document.body.style.setProperty("--fi", sec.ink);
     if (p === "more") { $("title").textContent = sec.name;
       $("subtitle").textContent = { funds: "копилки на цели", health: "врачи, планы лечения, цикл", cal: "дни рождения, платежи, дела",
-        occ: "праздники: траты и подарки", wallet: "что ещё уйдёт до выплаты" }[secKey] || ""; } }
+        occ: "праздники: траты и подарки", wallet: "что ещё уйдёт до выплаты", gifts: "к Новому году: кому и что купить" }[secKey] || ""; } }
   if (p === "ops") renderOps();
   if (p === "more") renderMore();
   window.scrollTo(0, 0);
