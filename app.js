@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.05-b";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.05-c";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -2020,7 +2020,9 @@ function renderGifts() {
     <div style="margin-top:4px">Дарю: <b>${s.givers.length}</b> · куплено <b>${s.bought.length}</b> из ${s.givers.length}</div>
     ${s.todo.length ? `<div>Осталось купить: <b>${s.todo.length}</b> на <b class="red">${fmt(s.left)}</b>${s.total !== s.left ? ` · всего ${fmt(s.total)}` : ""}</div>`
       : s.givers.length ? `<div class="green">🎉 Все подарки куплены · ${fmt(s.total)}</div>` : ""}
-    ${s.givers.filter((x) => !x.budget).length ? `<div class="hint" style="margin:4px 0 0">без бюджета: ${s.givers.filter((x) => !x.budget).map((x) => esc(x.person)).join(", ")}</div>` : ""}</div>`;
+    ${s.givers.filter((x) => !x.budget).length ? `<div class="hint" style="margin:4px 0 0">без бюджета: ${s.givers.filter((x) => !x.budget).map((x) => esc(x.person)).join(", ")}</div>` : ""}
+    ${snap.gifts.row ? `<div class="hint" style="margin:6px 0 0">🔗 В листе: «${esc(snap.gifts.row.name)}» — ${esc(snap.gifts.row.where)}: ${fmt(snap.gifts.row.amount)}${snap.gifts.row.spent ? ` · потрачено ${fmt(snap.gifts.row.spent)}` : ""}. Купили подарок — он станет тратой из этой статьи.</div>`
+      : `<div class="hint" style="margin:6px 0 0">Статью листа можно привязать на ноутбуке: «Подарки к Новому году» → «🔗 Привязать статью из листа…»</div>`}</div>`;
   if (s.todo.length) {
     h += `<h3 class="sect">Купить</h3><div class="card">` + s.todo.map((x) => `<div class="line" style="gap:10px;align-items:center">
         <button type="button" class="ghost small" data-gbuy="${esc(x.person)}" style="width:auto;padding:4px 10px" title="Купила">○</button>
@@ -2045,12 +2047,27 @@ function renderGifts() {
   h += `<button type="button" class="ghost" id="gAdd" style="margin-top:10px">+ Добавить человека</button>`;
   box.innerHTML = h;
   const find = (p) => s.list.find((x) => x.person === p);
-  box.querySelectorAll("[data-gbuy]").forEach((b) => b.onclick = () => { giftPush(b.dataset.gbuy, { bought: 1 }, `🎁 ${b.dataset.gbuy}: куплено`, "🎁"); toast(`🎁 ${b.dataset.gbuy} — куплено ✓`); });
+  box.querySelectorAll("[data-gbuy]").forEach((b) => b.onclick = () => giftBuyDialog(find(b.dataset.gbuy)));
   box.querySelectorAll("[data-gunbuy]").forEach((b) => b.onclick = () => giftPush(b.dataset.gunbuy, { bought: 0 }, `🎄 ${b.dataset.gunbuy}: ещё не куплено`));
   box.querySelectorAll("[data-ggive]").forEach((b) => b.onclick = () => giftPush(b.dataset.ggive, { give: 1 }, `🎄 ${b.dataset.ggive}: дарю`));
   box.querySelectorAll("[data-gedit]").forEach((el) => el.onclick = () => giftDialog(find(el.dataset.gedit)));
   $("gAdd").onclick = () => giftDialog(null);
   if ($("gOthers")) $("gOthers").ontoggle = () => { cfg.giftOthers = $("gOthers").open; saveCfg(); };   /* открыто — пока отмечаете */
+}
+function giftBuyDialog(x) {
+  /* купила: без привязанной статьи — сразу отметка; со статьёй — цена, она станет тратой из статьи */
+  if (!x) return;
+  if (!snap.gifts.row) { giftPush(x.person, { bought: 1 }, `🎁 ${x.person}: куплено`, "🎁"); toast(`🎁 ${x.person} — куплено ✓`); return; }
+  sheetDialog(`<h2>🎁 ${esc(x.person)} — куплено</h2>
+    <label class="field"><span>Сколько стоил подарок</span><input id="gbSum" inputmode="decimal" value="${x.budget ? String(x.budget).replace(".", ",") : ""}" placeholder="0"></label>
+    <p class="hint">Станет тратой из статьи «${esc(snap.gifts.row.name)}».</p>
+    <button class="primary" data-a="save">Купила ✓</button>`, (a) => {
+    if (a !== "save") return;
+    const price = parseAmount($("gbSum").value || "0") || 0;
+    giftPush(x.person, { bought: 1, price }, `🎁 ${x.person}: куплено ${fmt(price)}`, "🎁");
+    toast(`🎁 ${x.person} — куплено ✓`);
+  });
+  setTimeout(() => $("gbSum") && $("gbSum").select(), 50);
 }
 function giftDialog(x) {
   const bg = sheetDialog(`<h2>${x ? "🎄 " + esc(x.person) : "🎄 Кому ещё"}</h2>
