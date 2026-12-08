@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.05-f";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.08-b";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1766,11 +1766,12 @@ function visitDialog(v) {
 /* ------------------------------------------------------------------ 🎉 поводы */
 function occSum(o) {
   const money = o.gift_money != null ? o.gift_money : o.got;
-  return `потрачено <b class="red">${fmt(o.spent)}</b>${money ? ` · подарили деньгами <b class="green">+${fmt(money)}</b>` : ""}` +
+  return `потрачено <b class="red">${fmt(o.spent)}</b>${o.planned ? ` · к оплате <b style="color:#B4475F">${fmt(o.planned)}</b>` : ""}${money ? ` · подарили деньгами <b class="green">+${fmt(money)}</b>` : ""}` +
     (o.returned ? ` · вернули <b class="green">+${fmt(o.returned)}</b>` : "") +
     (o.got ? ` · из своих денег <b>${fmt(o.net)}</b>` : "") +
     (o.gift_things ? ` · вещами на ${fmt(o.gift_things)}` : "") +
-    (o.budget ? ` · бюджет ${fmt(o.budget)} → ${o.budget - o.net >= 0 ? `<span class="green">осталось ${fmt(o.budget - o.net)}</span>` : `<span class="red">сверх ${fmt(o.net - o.budget)}</span>`}` : "");
+    (o.budget ? (() => { const left = o.budget - o.net - (o.planned || 0);
+      return ` · бюджет ${fmt(o.budget)} → ${left >= 0 ? `<span class="green">осталось ${fmt(left)}</span>` : `<span class="red">сверх ${fmt(-left)}</span>`}`; })() : "");
 }
 function renderOcc() {
   const box = $("occ");
@@ -1839,7 +1840,11 @@ function occGiftsHtml(o) {
   return `<h3 style="margin:14px 0 4px">🎁 Подарки</h3>${h}${cmp}`;
 }
 function occDetail(o) {
-  const ops = o.ops.map((x) => `<div class="line"><span>${ddmm(x.date)} · ${esc(x.name)}</span>
+  /* статус оплаты — цветной плашкой: зелёная «оплачено», розовая «к оплате», жёлтая «частично» */
+  const pill = (txt, fg, bg) => ` <span style="display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:10px;color:${fg};background:${bg};white-space:nowrap">${txt}</span>`;
+  const st = (x) => x.kind === "income" ? "" : !x.plan ? pill("✓ оплачено", "#3E8E63", "#E6F5EC")
+    : x.paid ? pill(`частично · осталось ${fmt(x.plan)}`, "#A0711C", "#FFF3D6") : pill("к оплате", "#B4475F", "#FDE7EC");
+  const ops = o.ops.map((x) => `<div class="line"><span>${ddmm(x.date)} · ${esc(x.name)}${st(x)}</span>
     <span class="r ${x.kind === "income" ? "green" : ""}">${x.kind === "income" ? "+" : "−"}${fmtExact(x.amount)}</span></div>`).join("");
   const bg = sheetDialog(`<h2>${esc(o.emoji)} ${esc(o.name)}</h2><p class="hint">${ddmm(o.start)}–${ddmm(o.end)}.${o.end.slice(0, 4)}</p>
     <div style="margin-bottom:8px">${occSum(o)}</div>
