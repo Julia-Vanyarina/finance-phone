@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.08-b";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.08-f";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1092,7 +1092,7 @@ function renderSheet() {
     });
     const defs = deferredList();
     h += `<button type="button" class="ghost" style="width:100%;margin:6px 0 10px" data-defer="1">⏳ Отложенные траты${defs.length ? " · " + defs.length : ""}</button>`;
-    h += `<p class="hint center"><b>＋</b> — записать трату из строки (продукты, обеды, кафе…). <b>○</b> — отметить оплаченной.<br>Нажмите на строку — все действия: из фонда, изменить, перенести, 🔒 не переносить, удалить.</p>`;
+    h += `<p class="hint center"><b>＋</b> — записать трату из строки (продукты, обеды, кафе…). <b>✓</b> — отметить оплаченной.<br>Нажмите на строку — все действия: из фонда, изменить, перенести, 🔒 не переносить, удалить.</p>`;
   }
   box.innerHTML = h;
 }
@@ -1199,7 +1199,7 @@ function bankCalc() {
     <div class="line"><span>На картах и наличными</span><span class="r">${fmt(lifeReal)}</span></div>
     <div class="line"><span>Итог</span><span class="r">${verdict(lifeExp, lifeReal)}</span></div>
     <details><summary>почему столько должно быть</summary><div class="hint">
-      ${b.start ? `было до зарплаты ${fmt(b.start)} + ` : ""}пришедший доход ${fmt(b.income)} − оплачено (● и ◐) ${fmt(b.paid)}
+      ${b.start ? `было до зарплаты ${fmt(b.start)} + ` : ""}пришедший доход ${fmt(b.income)} − оплачено (✓ и потраченные части строк) ${fmt(b.paid)}
       ${b.life_funds.map((f) => ` + фонд «${esc(f.name)}» (${esc(f.place)}) ${fmt(f.amount)}`).join("")}
       ${b.early ? ` ${b.early > 0 ? "+" : "−"} из листа следующего месяца (пришло или оплачено заранее) ${fmt(Math.abs(b.early))}` : ""}
       ${pend.exp ? ` − траты с телефона, ещё не на компьютере, ${fmt(pend.exp)}` : ""}${pend.inc ? ` + доходы с телефона ${fmt(pend.inc)}` : ""}
@@ -1531,7 +1531,13 @@ function addMarkDialog(iso) {
 }
 function delMark(ev) {
   if (ev.local) { entries = entries.filter((e) => e.id !== ev.local); saveEntries(); renderCal(); renderCount(); return; }
-  if (!confirm(`Удалить «${ev.t}» из календаря?`)) return;
+  if (ev.visit) {                                   /* приём врача — как «Не пойду» в «Здоровье» */
+    if (!confirm(`Убрать приём «${ev.t}»? Если это этап плана лечения — он останется в плане, без даты.`)) return;
+    pushGeneric("visit_del", { visit_id: ev.visit, title: ev.t }, `🗑 Приём убран: ${ev.t}`, "🩺");
+    renderCal(); return;
+  }
+  const mk = ((snap.calendar && snap.calendar.marks) || []).find((x) => x.id === ev.mark);
+  if (!confirm(`Удалить «${ev.t}» из календаря?${mk && mk.monthly ? " Это ежемесячное напоминание — уберутся все повторы." : ""}`)) return;
   entries.unshift({ id: uid(), kind: "markdel", mark_id: ev.mark, date: todayISO(), title: ev.t, amount: 0, category: "",
     note: ev.t, mode: "send", status: "pending", created: new Date().toISOString() });
   saveEntries(); renderCal(); renderCount(); autoSync(800);
@@ -1574,10 +1580,16 @@ function renderCal() {
   html += `<div class="card"><h2>${Number(calSel.slice(8, 10))} ${MON_SHORT[Number(calSel.slice(5, 7)) - 1]} · ${wd}</h2>
     <div class="hint">${[mode, whenIn(calSel)].filter(Boolean).join(" · ")}</div>`;
   if (!selEv.length) html += `<div class="hint" style="margin-top:6px">Событий нет</div>`;
+  const gone = new Set(pendingOf("visit_del").map((e) => e.p.visit_id));
   selEv.forEach((e, i) => {
-    const mine = e.mark || e.local;
-    html += `<div class="item"><div class="tx">${esc(e.i)} ${esc(e.t)}${e.local ? ` <span class="badge pending">ждёт отправки</span>` : ""}</div>
-      ${mine ? `<button type="button" class="ghost small" data-delev="${i}">✕</button>` : ""}</div>`;
+    if (e.visit && gone.has(e.visit)) return;
+    const mine = e.mark || e.local || e.visit;
+    /* чего здесь не удалить — подсказка, где это живёт */
+    const where = e.debt ? "из «Плана погашения» — удаляется там" : e.pay ? "день выплаты — по графику" :
+      e.bday ? "из «Дней рождения» на ноутбуке" : e.fund ? "срок фонда — меняется в фонде" : "";
+    html += `<div class="item"><div class="tx">${esc(e.i)} ${esc(e.t)}${e.local ? ` <span class="badge pending">ждёт отправки</span>` : ""}
+      ${where ? `<div class="s">${where}</div>` : ""}</div>
+      ${mine ? `<button type="button" class="ghost small" data-delev="${i}" aria-label="Удалить">✕</button>` : ""}</div>`;
   });
   html += `<button type="button" class="primary" id="calAdd" style="margin-top:10px">+ Добавить на этот день</button></div>`;
   // скоро
@@ -2436,7 +2448,7 @@ function isSpendRow(r) {
 function rowQuick(r) {
   if (canSpendRow(r) && isSpendRow(r)) return `<button type="button" class="row-plus" data-spend="${r.id}" aria-label="Потратить из строки">＋</button>`;
   if (r.from_fund || r.done || pendingDone(r.id)) return "";
-  return `<button type="button" class="row-plus ring" data-quickdone="${r.id}" aria-label="Отметить оплаченной">○</button>`;
+  return `<button type="button" class="row-plus ring" data-quickdone="${r.id}" aria-label="Отметить оплаченной">✓</button>`;
 }
 function quickDone(id) {
   const f = findRow(id);
@@ -2775,7 +2787,7 @@ function fundRows() {
 /* ------------------------------------------------------------------ 💳 Кредиты: ближайшие платежи и погашение */
 function icsCard() {
   return `<div class="card"><div class="line" style="border:0;padding:0;align-items:center"><span><b>📅 Напоминания в Календаре iPhone</b>
-    <div class="hint" style="margin:2px 0 0">платежи и дни рождения — накануне в 10:00, о подарке — за 2 недели</div></span>
+    <div class="hint" style="margin:2px 0 0">платежи и дни рождения — накануне в 10:00, о подарке — за 2 недели; свои напоминания (счётчики и т.п.) — в тот же день в 10:00</div></span>
     <button class="ghost small" type="button" data-go="ics">Добавить</button></div></div>`;
 }
 function payKey(d, p) { return `${d.id}:${p.id}`; }
@@ -2995,6 +3007,17 @@ function exportCalendar() {
     ev.push({ key: `check:${day}`, date: iso, title: `🏦 Сверка с банком ${day < 15 ? "перед зарплатой" : "перед авансом"}`,
       note: "Выписки Сбера и Альфы → «Загрузить траты» на ноутбуке, потом «Сверить с банком» (Мои финансы)",
       rrule: `RRULE:FREQ=MONTHLY;BYMONTHDAY=${day}`, alarm: "PT10H" });
+  });
+  ((snap.calendar && snap.calendar.marks) || []).forEach((mk) => {
+    let d = mk.start;
+    if (mk.monthly) {                                 /* ближайшее повторение не раньше сегодня */
+      const day = Number(mk.start.slice(8, 10)); const t = new Date(todayISO() + "T12:00:00");
+      if (t.getDate() > day) t.setMonth(t.getMonth() + 1);
+      d = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(Math.min(day, new Date(t.getFullYear(), t.getMonth() + 1, 0).getDate())).padStart(2, "0")}`;
+    } else if (d < todayISO()) return;
+    ev.push({ key: `mark:${mk.id}:${mk.monthly ? "m" : mk.start}`, date: d, title: `${mk.i} ${mk.t}`,
+      note: "Напоминание из календаря (Мои финансы)", alarm: "PT10H",
+      rrule: mk.monthly ? `RRULE:FREQ=MONTHLY;BYMONTHDAY=${Number(mk.start.slice(8, 10))}` : "" });
   });
   const fresh = ev.filter((e) => !done.has(e.key));
   if (!fresh.length) { toast("Новых платежей и дат для Календаря нет — всё уже добавлено"); return; }
