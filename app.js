@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.08-f";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.09-a";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -213,7 +213,8 @@ function pendingPayload(pending) {
       : e.kind === "mark" ? { id: e.id, date: e.date, kind: "mark", title: e.title, mark_kind: e.mark_kind, monthly: !!e.monthly, created: e.created }
       : e.kind === "markdel" ? { id: e.id, date: e.date, kind: "markdel", mark_id: e.mark_id, created: e.created }
       : e.kind === "rowdel" ? { id: e.id, date: e.date, kind: "rowdel", row_id: e.row_id, row_name: e.row_name || "", created: e.created }
-      : e.kind === "rowedit" ? { id: e.id, date: e.date, kind: "rowedit", row_id: e.row_id, row_name: e.row_name || "", amount: e.amount, new_date: e.new_date, half: e.half || null, created: e.created }
+      : e.kind === "rowedit" ? { id: e.id, date: e.date, kind: "rowedit", row_id: e.row_id, row_name: e.row_name || "", amount: e.amount, new_date: e.new_date, half: e.half || null,
+        ...(e.new_note != null ? { new_note: e.new_note } : {}), ...(e.new_category ? { new_category: e.new_category } : {}), created: e.created }
       : e.kind === "rowadd" ? { id: e.id, date: e.date, kind: "rowadd", row_kind: e.row_kind, category: e.category, note: e.note,
         amount: e.amount, half: e.half, done: !!e.done, created: e.created }
       : e.kind === "paste" ? { id: e.id, date: e.date, kind: "paste", items: e.items, created: e.created }
@@ -1063,8 +1064,15 @@ function renderSheet() {
           : `оплачено ${fmt(paid)} из дохода ${fmt(hf.income)}`}${Math.abs(hf.carry || 0) >= 1 ? `<br>↪ ${hf.half === 1 ? "с аванса прошлого месяца" : "с зарплаты"} ${hf.carry > 0 ? "+" : "−"}${fmt(Math.abs(hf.carry))}` : ""}${st.moved ? `<br>📅 с учётом переноса ${fmt(st.moved)} (ждёт отправки)` : ""}</div>`;
       if (st.rest < -0.5) h += `<button type="button" class="ghost small short-btn" data-short="${hf.half}">✂️ Не хватает — что перенести?</button>`;
       if (hf.incomes.length) {
-        h += `<details class="inc"><summary>доходы · ${hf.incomes.length}</summary>` + hf.incomes.map((r) =>
-          `<div class="line"><span>${esc(r.name)}${r.fund ? ' <span class="muted">· из фонда</span>' : (r.borrow || r.category === "В долг") ? ' <span class="muted">· в долг</span>' : ""}</span><span class="r green">+${fmtExact(r.amount)}</span></div>`).join("") + `</details>`;
+        /* доходы: нажмите на строку — изменить сумму, дату, название, статью или удалить */
+        h += `<details class="inc" open><summary>доходы · ${hf.incomes.length}</summary>` + hf.incomes.map((r) => {
+          const ed = r.id ? pendingRowEdit(r.id) : null, del = r.id ? pendingRowDel(r.id) : false;
+          const name = ed && ed.new_note != null ? (ed.new_note || ed.new_category || r.category) : r.name;
+          const amt = ed ? ed.amount : r.amount;
+          const tag = r.fund ? ' <span class="muted">· из фонда</span>' : (r.borrow || r.category === "В долг") ? ' <span class="muted">· в долг</span>' : "";
+          const wait = del ? ' <span class="muted">· удалится</span>' : ed ? ' <span class="muted">· изменено, ждёт отправки</span>' : "";
+          return `<div class="line ${r.id ? "tap" : ""} ${del ? "done" : ""}" ${r.id ? `data-inc="${r.id}"` : ""}><span>${esc(name)}${tag}${wait}</span><span class="r green">+${fmtExact(amt)}</span></div>`;
+        }).join("") + `</details>`;
       }
       if (!hf.rows.length) h += `<div class="hint">пока пусто</div>`;
       hf.rows.forEach((r0) => {
@@ -2430,6 +2438,58 @@ function sheetDialog(html, onClick) {
   document.body.appendChild(bg);
   return bg;
 }
+function findIncome(id) {
+  for (const sh of (snap && snap.sheets) || []) for (const h of sh.halves) for (const r of h.incomes || []) if (r.id === id) return { r, half: h.half };
+  return null;
+}
+function pendingRowDel(id) {
+  return entries.some((e) => e.kind === "rowdel" && e.row_id === id && e.status !== "done" && !e.deleted);
+}
+function openIncome(id) {
+  /* доход в листе: изменить сумму, дату, название, статью, колонку — или удалить */
+  const f = findIncome(id);
+  if (!f) return;
+  const r = f.r, half = f.half;
+  if (r.fund || r.borrow || r.category === "В долг") {
+    toast(r.fund ? "Это деньги из фонда — меняются в «Фондах» (возврат в фонд)" : "Это взято в долг — меняется в «Кредитах»", 4000);
+    return;
+  }
+  const ed = pendingRowEdit(id);
+  const cats = (snap.categories && snap.categories.income) || INCOME_DEFAULT;
+  const cur = ed && ed.new_category ? ed.new_category : r.category;
+  const opts = (cats.includes(cur) ? cats : [cur, ...cats]).map((c) => `<option ${c === cur ? "selected" : ""}>${esc(c)}</option>`).join("");
+  sheetDialog(`<h2>Доход · ${esc(r.name)}</h2>
+    <p class="hint">${esc(r.category)} · ${HALF_NAME[half]} · ${ddmm(r.date)}${ed ? " · есть правка, ждёт отправки" : ""}</p>
+    <label class="field"><span>Сумма</span><input id="inAmount" inputmode="decimal" value="${String(ed ? ed.amount : r.amount).replace(".", ",")}"></label>
+    <label class="field"><span>Статья</span><select id="inCat">${opts}</select></label>
+    <label class="field"><span>Название</span><input id="inNote" value="${esc(ed && ed.new_note != null ? ed.new_note : r.note || "")}" placeholder="например, перевод от мамули"></label>
+    <label class="field"><span>Дата</span><input id="inDate" type="date" value="${esc(ed ? ed.new_date : r.date)}"></label>
+    <label class="field"><span>Колонка</span><select id="inHalf"><option value="1" ${half === 1 ? "selected" : ""}>С зарплаты</option>
+      <option value="2" ${half === 2 ? "selected" : ""}>С аванса</option></select></label>
+    <button class="primary" data-a="save">Сохранить</button>
+    <button class="ghost danger wide" data-a="del" style="margin-top:8px">Удалить доход</button>`, (a) => {
+    if (a === "del") {
+      if (!confirm(`Удалить доход «${r.name}» ${fmtExact(r.amount)}?`)) return false;
+      entries.unshift({ id: uid(), created: new Date().toISOString(), date: todayISO(), kind: "rowdel", amount: 0,
+        category: r.category, note: r.name, row_id: id, row_name: r.name, mode: "send", status: "pending" });
+      saveEntries(); renderAll(); autoSync(800);
+      toast(`«${r.name}» удалится при синхронизации`);
+      return;
+    }
+    if (a !== "save") return;
+    const amount = parseAmount($("inAmount").value), nd = $("inDate").value, nh = Number($("inHalf").value);
+    const note = $("inNote").value.trim(), cat = $("inCat").value;
+    if (!(amount > 0)) { toast("Введите сумму"); return false; }
+    if (!nd) { toast("Укажите дату"); return false; }
+    /* прошлая правка этого дохода ещё не ушла — заменяем её новой */
+    entries = entries.filter((e) => !(e.kind === "rowedit" && e.row_id === id && e.status === "pending"));
+    entries.unshift({ id: uid(), created: new Date().toISOString(), date: todayISO(), kind: "rowedit", amount,
+      new_date: nd, half: nh !== half ? nh : null, new_note: note, new_category: cat !== r.category ? cat : "",
+      category: r.category, note: r.name, row_id: id, row_name: r.name, mode: "send", status: "pending" });
+    saveEntries(); renderAll(); autoSync(800);
+    toast(`Доход «${note || cat}» ${fmt(amount)} — уйдёт на компьютер при синхронизации`);
+  });
+}
 function findRow(id) {
   for (const sh of (snap && snap.sheets) || []) for (const h of sh.halves) for (const r of h.rows) if (r.id === id) return { r, half: h.half };
   return null;
@@ -3219,7 +3279,7 @@ function init() {
   document.addEventListener("click", (ev) => {
     const fo = ev.target.closest ? ev.target.closest("[data-folder]") : null;
     if (fo) { openFolder(fo.dataset.folder, fo); return; }
-    const t = ev.target.closest ? ev.target.closest("[data-quickdone],[data-view],[data-spend],[data-pay],[data-extra],[data-sheet],[data-mode2],[data-fund],[data-fundpay],[data-go],[data-row],[data-addrow],[data-op],[data-opsm],[data-short],[data-defer],[data-borrow],[data-inst]") : null;
+    const t = ev.target.closest ? ev.target.closest("[data-quickdone],[data-view],[data-spend],[data-pay],[data-extra],[data-sheet],[data-mode2],[data-fund],[data-fundpay],[data-go],[data-row],[data-addrow],[data-op],[data-opsm],[data-short],[data-defer],[data-borrow],[data-inst],[data-inc]") : null;
     if (!t) return;
     if (t.dataset.short !== undefined) { shortageDialog(sheetIdx, Number(t.dataset.short)); return; }
     if (t.dataset.defer !== undefined) { deferredDialog(); return; }
@@ -3235,6 +3295,7 @@ function init() {
     else if (t.dataset.fund !== undefined) topUpFund(Number(t.dataset.fund));
     else if (t.dataset.fundpay !== undefined) payFromFund(Number(t.dataset.fundpay));
     else if (t.dataset.row !== undefined) openRow(Number(t.dataset.row));
+    else if (t.dataset.inc !== undefined) openIncome(Number(t.dataset.inc));
     else if (t.dataset.addrow !== undefined) addRowDialog(sheetIdx, Number(t.dataset.addrow));
     else if (t.dataset.op !== undefined) openOp(Number(t.dataset.op));
     else if (t.dataset.opsm !== undefined) { opsIdx = Number(t.dataset.opsm); renderOps(); }

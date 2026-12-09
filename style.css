@@ -742,3 +742,7 @@ body.in-folder .top h1 { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .7); }
 .flow-pick { display: grid; gap: 8px; margin: 6px 0 4px; }
 .now-chip { font-size: 11px; font-weight: 600; letter-spacing: 0; text-transform: none; background: #FCE1EA; color: #B4475F;
   border-radius: 999px; padding: 2px 8px; vertical-align: 2px; }
+/* доходы в листе: нажать — изменить или удалить */
+details.inc .line.tap { cursor: pointer; border-radius: 12px; }
+details.inc .line.tap:active { background: rgba(147, 173, 242, .18); }
+details.inc .line.done { opacity: .45; text-decoration: line-through; }
