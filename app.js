@@ -5,7 +5,7 @@
    PBKDF2-SHA256 (200 000) → AES-256-GCM, у каждого файла своя соль. */
 "use strict";
 
-const VERSION = "2026.12.09-a";          // поднимать вместе с version.json и CACHE в sw.js
+const VERSION = "2026.12.10-a";          // поднимать вместе с version.json и CACHE в sw.js
 let newVersion = "";                      // на GitHub лежит версия новее той, что открыта
 const FORMAT = "moi-finansy-1";
 const ITER = 200000;
@@ -1132,10 +1132,21 @@ function renderFunds() {
       ${f.goal ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ""}
       <div class="hint">${esc(dl)}${f.auto ? ` · автоплатёж ${fmt(f.auto)} ${f.auto_day}-го` : ""}${f.planned ? ` · запланировано +${fmt(f.planned)}` : ""}</div>
       ${pend ? `<div class="hint">📱 с телефона ждёт: +${fmt(pend)}</div>` : ""}
-      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" type="button" data-fund="${i}">＋ Пополнить</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="ghost" type="button" data-fund="${i}">＋ Уже отложила</button>
+      <button class="ghost" type="button" data-fundplan="${i}">📝 В план листа</button>
       <button class="ghost" type="button" data-fundpay="${i}">💳 Оплатить из фонда</button></div></div>`;
   });
   box.innerHTML = h;
+}
+function planFund(i) {
+  /* строка «В фонд …» в лист текущего месяца — план, ещё не отложено (✓ поставите, когда переведёте) */
+  const f = snap.funds[i];
+  const t = todayISO(), d = Number(t.slice(8, 10));
+  const half = d >= 10 && d < 25 ? 1 : 2;
+  const cur = sheetOf(t, half);
+  const si = (snap.sheets || []).findIndex((s) => s.year * 12 + s.month === cur);
+  if (si < 0) { toast("Лист этого месяца ещё не пришёл — обновите"); return; }
+  addRowDialog(si, half, `В фонд «${f.name}»`);
 }
 function topUpFund(i) {
   const f = snap.funds[i];
@@ -1148,7 +1159,7 @@ function topUpFund(i) {
   $("row").value = "";
   $("note").value = "";
   $("amount").focus();
-  toast(`Пополнение фонда «${f.name}» — впишите сумму`);
+  toast(`Пополнение фонда «${f.name}» — деньги уже отложены. Если только планируете — «📝 В план листа»`, 5000);
 }
 
 /* ------------------------------------------------------------------ Сверка с банком */
@@ -1622,7 +1633,7 @@ function renderCal() {
 
 
 /* ------------------------------------------------------------------ записи «как есть» (поводы, счётчик, здоровье, рассрочка) */
-const GENERIC_KINDS = ["installment", "occ_new", "occ_set", "nocredit", "hp_book", "hp_done", "visit_done",
+const GENERIC_KINDS = ["installment", "rowundone", "occ_new", "occ_set", "nocredit", "hp_book", "hp_done", "visit_done",
   "wallet_save", "wallet_del", "wallet_done", "wallet_money", "wallet_move", "pay_set", "pay_extra", "refund_add", "refund_got",
   "occ_gift", "rowkeep", "defrestore", "borrow", "gift_set", "visit_del", "visit_move"];
 function pushGeneric(kind, p, title, icon, date) {
@@ -2549,11 +2560,13 @@ function openRow(id) {
     waitsLocal.map((x) => `<div class="line"><span>${x.p.got ? "вернули" : "жду"} ${fmt(x.p.sum)} · ${esc(x.p.spend_note || r.name)} · ${esc(x.p.who)}</span>
       <span class="badge pending">ждёт отправки</span></div>`).join("") : "";
   sheetDialog(`<h2>${esc(r.lunch ? "обеды в офисе" : r.name)} · ${fmtExact(r.amount)}</h2>
-    <p class="hint">${esc(r.category)} · ${f.half === 1 ? "с зарплаты" : "с аванса"}${r.date ? " · " + ddmm(r.date) : ""}${r.spent ? ` · потрачено ${fmtExact(r.spent)}, осталось ${fmtExact(Math.max(0, r.left))}` : ""}${r.lunch && r.lunch_days ? ` · ${r.lunch_days} офисн. дн. по ≈${fmt(Math.max(0, r.left) / r.lunch_days)}` : ""}${rowKeep(r) ? " · 🔒 не переносить" : ""}${r.done ? " · оплачено ●" : ""}${pendingDone(id) ? " · отметка ● ждёт синхронизации" : ""}${r.from_fund ? " · оплачено из фонда" : ""}</p>
+    <p class="hint">${esc(r.category)} · ${f.half === 1 ? "с зарплаты" : "с аванса"}${r.date ? " · " + ddmm(r.date) : ""}${r.spent ? ` · потрачено ${fmtExact(r.spent)}, осталось ${fmtExact(Math.max(0, r.left))}` : ""}${r.lunch && r.lunch_days ? ` · ${r.lunch_days} офисн. дн. по ≈${fmt(Math.max(0, r.left) / r.lunch_days)}` : ""}${rowKeep(r) ? " · 🔒 не переносить" : ""}${r.done ? " · оплачено ✓" : ""}${pendingDone(id) ? " · отметка ✓ ждёт синхронизации" : ""}${r.from_fund ? " · оплачено из фонда" : ""}</p>
     ${spHtml}${wHtml}
     <div class="acts">
       ${canSpend ? '<button class="primary wide" data-a="spend">＋ Потратила из этой строки</button>' : ""}
-      ${canDone ? `<button class="ghost ${canFund ? "" : "wide"}" data-a="done">● Оплачено</button>` : ""}
+      ${canDone ? `<button class="ghost ${canFund ? "" : "wide"}" data-a="done">✓ Оплачено</button>` : ""}
+      ${r.done && !sp.length && !r.credit && !r.from_fund && !pendingOf("rowundone", (x) => x.row_id === id).length
+        ? '<button class="ghost wide" data-a="undone">↩ Снять ✓ — ещё не оплачено</button>' : ""}
       ${canFund ? '<button class="ghost" data-a="fund">🐷 Из фонда…</button>' : ""}
       ${canRefund ? '<button class="ghost wide" data-a="refund">↩ Вернут часть…</button>' : ""}
       ${r.credit ? '<button class="ghost wide" data-a="credit">💳 Открыть в «Кредитах»</button>' : ""}
@@ -2584,13 +2597,17 @@ function openRow(id) {
         toast(`Возврат ${fmt(p.amount)} — пришёл, уйдёт на компьютер при синхронизации`);
       }
     }
+    if (a === "undone") {
+      pushGeneric("rowundone", { row_id: id, row_name: r.name }, `↩ ${r.name}: ещё не оплачено`, "↩");
+      toast(`«${r.name}» — снова не оплачено, уйдёт при синхронизации`);
+    }
     if (a === "credit") showPage("credits");
     if (a === "fund") { setTimeout(() => rowFundDialog(id, r, f.half, funds), 50); }
     if (a === "done") {
       entries.unshift({ id: uid(), created: new Date().toISOString(), date: todayISO(), kind: "done", amount: 0,
         category: r.category, note: "", row_id: id, row_name: r.name, half: f.half, mode: "send", status: "pending" });
       saveEntries(); renderAll(); autoSync(800);
-      toast(`«${r.name}» отмечено ● — уйдёт на компьютер при синхронизации`);
+      toast(`«${r.name}» отмечено ✓ — уйдёт на компьютер при синхронизации`);
     }
   });
 }
@@ -2648,6 +2665,10 @@ function rowFundDialog(id, r, half, funds) {
 function editRowDialog(id, r, half, moving) {
   sheetDialog(`<h2>${moving ? "Перенести: " : ""}${esc(r.name)}</h2>
     <p class="hint">Новая дата — строка переедет в нужный месяц (1–9 число в колонке «С аванса» — это лист прошлого месяца).</p>
+    ${moving ? "" : `<label class="field"><span>Название</span><input id="reNote" value="${esc(r.name)}"></label>
+    ${r.fund ? "" : `<label class="field"><span>Статья</span><select id="reCat">${[...new Set([r.category,
+      ...((snap.categories && snap.categories.expense) || EXPENSE_DEFAULT).filter((c) => !c.startsWith("В фонд") && c !== "Кредиты и платежи")])]
+      .map((c) => `<option ${c === r.category ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>`}`}
     <label class="field"><span>Дата</span><input id="reDate" type="date" value="${esc(r.date || todayISO())}"></label>
     <label class="field"><span>Сумма</span><input id="reAmount" inputmode="decimal" value="${String(r.amount).replace(".", ",")}"></label>
     ${r.spent ? `<button type="button" class="ghost small" data-a="exact" style="margin:-4px 0 10px">= ровно потрачено: ${fmtExact(r.spent)}</button>` : ""}
@@ -2663,8 +2684,10 @@ function editRowDialog(id, r, half, moving) {
       toast(`Из строки уже потрачено ${fmtExact(r.spent)} (с копейками) — меньше нельзя. Нажмите «= ровно потрачено»`, 5000);
       return false;
     }
+    const nn = $("reNote") ? $("reNote").value.trim() : null, nc = $("reCat") ? $("reCat").value : "";
     entries.unshift({ id: uid(), created: new Date().toISOString(), date: todayISO(), kind: "rowedit", amount,
       new_date: nd, half: nh !== half ? nh : null, category: r.category, note: r.name, row_id: id, row_name: r.name,
+      ...(nn != null && nn !== r.name ? { new_note: nn } : {}), ...(nc && nc !== r.category ? { new_category: nc } : {}),
       mode: "send", status: "pending" });
     saveEntries(); renderAll(); autoSync(800);
     toast(`«${r.name}»: ${ddmm(nd)}, ${fmt(amount)}${nh !== half ? ", " + HALF_NAME[nh] : ""} — уйдёт при синхронизации`);
@@ -2677,11 +2700,12 @@ function sheetOf(iso, half) {
   const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7));
   return y * 12 + m - (half === 2 && Number(iso.slice(8, 10)) < 10 ? 1 : 0);
 }
-function addRowDialog(si, half) {
+function addRowDialog(si, half, preset) {
   const sh = snap.sheets[si];
   const ym = `${sh.year}-${String(sh.month).padStart(2, "0")}`;
   const cats = (k) => k === "income" ? ((snap.categories && snap.categories.income) || INCOME_DEFAULT)
-    : ((snap.categories && snap.categories.expense) || EXPENSE_DEFAULT).filter((c) => !c.startsWith("В фонд") && c !== "Кредиты и платежи");
+    : [...new Set([...((snap.categories && snap.categories.expense) || EXPENSE_DEFAULT).filter((c) => c !== "Кредиты и платежи"),
+        ...((snap.funds || []).map((f) => `В фонд «${f.name}»`))])];
   let rk = "expense";
   const bg = sheetDialog(`<h2>Новая строка · ${esc(sh.title)}</h2>
     <div class="seg" id="arKind"><button type="button" class="on" data-k="expense">Расход</button><button type="button" data-k="income">Доход</button></div>
@@ -2690,7 +2714,7 @@ function addRowDialog(si, half) {
     <label class="field"><span>Категория</span><select id="arCat"></select></label>
     <div class="two"><label class="field"><span>Колонка</span><select id="arHalf"><option value="1">С зарплаты</option><option value="2">С аванса</option></select></label>
       <label class="field"><span>Дата</span><input id="arDate" type="date"></label></div>
-    <label style="display:flex;gap:10px;align-items:center;margin:4px 2px 10px"><input type="checkbox" id="arDone"> уже оплачено ●</label>
+    <label style="display:flex;gap:10px;align-items:center;margin:4px 2px 10px"><input type="checkbox" id="arDone"> уже оплачено ✓</label>
     <p class="hint">Это строка-план: из неё потом можно тратить. Обязательные траты месяца сервер поставит сам.</p>
     <button class="primary" data-a="add">Добавить в лист</button>`, (a) => {
     if (a !== "add") return;
@@ -2707,7 +2731,8 @@ function addRowDialog(si, half) {
   const fill = () => {
     bg.querySelectorAll("#arKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === rk));
     $("arCat").innerHTML = cats(rk).map((c) => `<option>${esc(c)}</option>`).join("");
-    if (rk === "expense" && cats(rk).includes("Другое")) $("arCat").value = "Другое";
+    if (rk === "expense" && preset && cats(rk).includes(preset)) $("arCat").value = preset;
+    else if (rk === "expense" && cats(rk).includes("Другое")) $("arCat").value = "Другое";
   };
   const setDate = () => {
     const h = Number($("arHalf").value);
@@ -3279,7 +3304,7 @@ function init() {
   document.addEventListener("click", (ev) => {
     const fo = ev.target.closest ? ev.target.closest("[data-folder]") : null;
     if (fo) { openFolder(fo.dataset.folder, fo); return; }
-    const t = ev.target.closest ? ev.target.closest("[data-quickdone],[data-view],[data-spend],[data-pay],[data-extra],[data-sheet],[data-mode2],[data-fund],[data-fundpay],[data-go],[data-row],[data-addrow],[data-op],[data-opsm],[data-short],[data-defer],[data-borrow],[data-inst],[data-inc]") : null;
+    const t = ev.target.closest ? ev.target.closest("[data-quickdone],[data-view],[data-spend],[data-pay],[data-extra],[data-sheet],[data-mode2],[data-fund],[data-fundplan],[data-fundpay],[data-go],[data-row],[data-addrow],[data-op],[data-opsm],[data-short],[data-defer],[data-borrow],[data-inst],[data-inc]") : null;
     if (!t) return;
     if (t.dataset.short !== undefined) { shortageDialog(sheetIdx, Number(t.dataset.short)); return; }
     if (t.dataset.defer !== undefined) { deferredDialog(); return; }
@@ -3293,6 +3318,7 @@ function init() {
     else if (t.dataset.sheet !== undefined) { sheetIdx = Number(t.dataset.sheet); renderSheet(); }
     else if (t.dataset.mode2) { sheetMode = t.dataset.mode2; renderSheet(); }
     else if (t.dataset.fund !== undefined) topUpFund(Number(t.dataset.fund));
+    else if (t.dataset.fundplan !== undefined) planFund(Number(t.dataset.fundplan));
     else if (t.dataset.fundpay !== undefined) payFromFund(Number(t.dataset.fundpay));
     else if (t.dataset.row !== undefined) openRow(Number(t.dataset.row));
     else if (t.dataset.inc !== undefined) openIncome(Number(t.dataset.inc));
